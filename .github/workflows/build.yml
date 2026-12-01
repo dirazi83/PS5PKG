@@ -1,0 +1,45 @@
+# NOT YET RUN. Written for a GitHub repository; verify each job before relying on it.
+# Builds the desktop app only. The package engine is built by each user with
+# scripts/build-engine.* and is deliberately not published (see docs/DEPENDENCIES_AND_LICENSES.md).
+name: build
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: macos-15-intel, name: macos-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --workspace --locked
+      - run: npx tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ps5pkg-${{ matrix.name }}
+          path: |
+            target/release/bundle/**/*.msi
+            target/release/bundle/**/*-setup.exe
+            target/release/bundle/**/*.AppImage
+            target/release/bundle/**/*.deb
+            target/release/bundle/**/*.dmg
+            target/release/ps5pkg-app.exe
+            target/release/ps5pkg-app

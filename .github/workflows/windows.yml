@@ -1,0 +1,26 @@
+# Windows x64: tests, then an installer and a portable executable.
+# The package engine is not built or published (see docs/DEPENDENCIES_AND_LICENSES.md).
+name: windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --workspace --locked
+      - run: npx tauri build --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ps5pkg-windows-x64
+          if-no-files-found: error
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/ps5pkg-app.exe
