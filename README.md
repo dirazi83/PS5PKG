@@ -13,7 +13,8 @@ Use it only with games and consoles you are entitled to use.
 | Packaging with your own `fpkg-cli` | Release 3.3.0 on macOS arm64. Made-up packages verified locally and on an SMB share. One full-size build passed the file comparison, and its owner reported that it installs and runs (one title, one console) |
 | Packaging with the LibProsperoPkg helper | Does not work. It builds a file but cannot read it back, so verification fails |
 | macOS arm64 app | Builds with a `.dmg` and a portable `.zip`. Ad-hoc signed, not notarized |
-| Windows, Linux, macOS Intel | Not built or tested. A CI workflow is included but has never run |
+| Windows x64 | Built on GitHub with an installer (2026-12-01). Tests pass there, except the `fpkg-cli` adapter tests, which run on Unix only. Not yet run on a Windows PC, and `fpkg-cli` on Windows is untested |
+| Linux, macOS Intel | Not built or tested. `build.yml` covers them but has never run |
 
 Automated tests use only made-up files. The console result above says nothing about other games or firmware.
 
@@ -45,6 +46,10 @@ CI=true npx tauri build --bundles app,dmg
 ```
 
 The app is ad-hoc signed and not notarized, so another Mac will warn before opening a downloaded copy.
+
+## Windows
+
+Run the **windows** workflow in the repository's Actions tab, then download the `ps5pkg-windows-x64` artifact. It holds an installer (`PS5PKG_0.1.0_x64-setup.exe`) and the program on its own. Neither is signed, so Windows SmartScreen will warn. Artifacts expire after a while; run the workflow again for a new one. In **Settings**, choose the `fpkg-cli.exe` from the Windows download of PSVIETHOA FPKG Builder.
 
 ## Use your own fpkg-cli
 
