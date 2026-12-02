@@ -80,7 +80,7 @@ esac
     );
     let path = dir.join("fpkg-cli");
     script(&path, &body);
-    Engine::fpkg_cli(&path.to_string_lossy()).unwrap()
+    Engine::fpkg_cli(&path.to_string_lossy(), None).unwrap()
 }
 
 /// A library helper stand-in that only fake-signs, by writing a fake SELF.
@@ -344,13 +344,13 @@ fn cleanup_after_a_build_leaves_only_the_package() {
 #[test]
 fn only_a_real_fpkg_cli_is_accepted() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(Engine::fpkg_cli("").is_err());
+    assert!(Engine::fpkg_cli("", None).is_err());
     let other = dir.path().join("something-else");
     script(&other, "#!/bin/sh\n");
-    assert!(Engine::fpkg_cli(&other.to_string_lossy()).is_err());
+    assert!(Engine::fpkg_cli(&other.to_string_lossy(), None).is_err());
     let impostor = dir.path().join("fpkg-cli");
     script(&impostor, "#!/bin/sh\necho hello\n");
-    let engine = Engine::fpkg_cli(&impostor.to_string_lossy()).unwrap();
+    let engine = Engine::fpkg_cli(&impostor.to_string_lossy(), None).unwrap();
     assert!(engine.info(&Ctx::silent()).unwrap_err().to_string().contains("is not PSVIETHOA"));
     assert!(engine.fake_sign(&impostor, &other, &Ctx::silent()).is_err());
 }

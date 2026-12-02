@@ -49,11 +49,11 @@ The app is ad-hoc signed and not notarized, so another Mac will warn before open
 
 ## Windows
 
-Run the **windows** workflow in the repository's Actions tab, then download the `ps5pkg-windows-x64` artifact. It holds an installer (`PS5PKG_0.1.0_x64-setup.exe`) and the program on its own. Neither is signed, so Windows SmartScreen will warn. Artifacts expire after a while; run the workflow again for a new one. In **Settings**, choose the `fpkg-cli.exe` from the Windows download of PSVIETHOA FPKG Builder.
+Run the **windows** workflow in the repository's Actions tab, then download the `ps5pkg-windows-x64` artifact. It holds an installer (`PS5PKG_0.1.0_x64-setup.exe`) and the program on its own. Neither is signed, so Windows SmartScreen will warn. Artifacts expire after a while; run the workflow again for a new one. The first build downloads the packaging engine by itself, so the PC needs internet access once.
 
-## Use your own fpkg-cli
+## The packaging engine (fpkg-cli)
 
-This is the default packaging engine.
+This is the default packaging engine. On Windows and macOS the app downloads PSVIETHOA FPKG Builder 3.3.0 from its release page the first time a build needs it (about 220 MB, checked against the release's SHA-256) and keeps it in its data folder. You do not install or choose anything. The project does not include it. The rest of this section is for choosing your own copy in **Settings**, which takes priority.
 
 1. Download [PSVIETHOA FPKG Builder](https://github.com/thanhsondev/PSVIETHOA-FPKG-Builder/releases) for your system and unpack it, following its install notes. This project does not download or include it.
 2. On macOS, the release is not signed by an identified developer, so macOS stops the downloaded tool. Compare the download's SHA-256 with the one on the release page. If you then decide to trust it, remove the download mark from that folder yourself. This turns off macOS's download check for those files.

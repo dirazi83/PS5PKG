@@ -8,6 +8,7 @@ pub mod db;
 pub mod diagnostics;
 pub mod elf;
 pub mod engine;
+pub mod engine_install;
 pub mod fsutil;
 pub mod package;
 pub mod scanner;

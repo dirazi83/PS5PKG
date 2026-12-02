@@ -109,11 +109,13 @@ impl Engine {
         Engine::open(path, EngineKind::Library)
     }
 
-    /// A user-installed `fpkg-cli`. There is no automatic search: the user chooses it.
-    pub fn fpkg_cli(configured: &str) -> Result<Engine> {
+    /// `fpkg-cli`: the one the user chose, else the downloaded recommended one.
+    pub fn fpkg_cli(configured: &str, downloaded: Option<PathBuf>) -> Result<Engine> {
         let configured = configured.trim();
         if configured.is_empty() {
-            bail!("choose your installed fpkg-cli in Settings");
+            let path = downloaded
+                .ok_or_else(|| anyhow!("the package engine is not downloaded yet; it downloads on the first build"))?;
+            return Engine::open(&path, EngineKind::FpkgCli);
         }
         let path = Path::new(configured);
         if !path.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("fpkg-cli")) {

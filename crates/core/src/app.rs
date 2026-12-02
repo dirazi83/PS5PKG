@@ -246,7 +246,9 @@ impl App {
         let settings = self.settings();
         match kind.unwrap_or(settings.packaging_engine) {
             EngineKind::Library => Engine::locate(&settings.engine_path),
-            EngineKind::FpkgCli => Engine::fpkg_cli(&settings.fpkg_cli_path),
+            EngineKind::FpkgCli => {
+                Engine::fpkg_cli(&settings.fpkg_cli_path, crate::engine_install::installed(&self.data_dir))
+            }
         }
     }
 
@@ -671,9 +673,10 @@ impl App {
             let manifest = backup::load(dirs, &ws.state.backup_id)?;
             if Path::new(&manifest.source_path) != source {
                 bail!(
-                    "the working copy for {} was made from {}; reset it from a backup of this folder first",
+                    "the working copy for {} was made from {}, not {}; reset it from a backup of this folder first",
                     dirs.key,
-                    manifest.source_path
+                    manifest.source_path,
+                    source.display()
                 );
             }
             Ok(ws)
@@ -700,6 +703,11 @@ impl App {
         let build = |options: &package::Options| -> Result<Value> {
             if options.source == package::Source::Working {
                 open()?;
+            }
+            if options.engine.unwrap_or(settings.packaging_engine) == EngineKind::FpkgCli
+                && settings.fpkg_cli_path.trim().is_empty()
+            {
+                crate::engine_install::install(&self.data_dir, ctx)?;
             }
             let engine = self.engine_for(options.engine)?;
             let report =
