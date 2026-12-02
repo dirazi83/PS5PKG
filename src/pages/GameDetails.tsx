@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type Game, type WorkspaceView } from '../api'
-import { Badge, Button, bytes, CleanupButton, Empty, Facts, ForGame, GameIcon, Loading, Notice, Panel, reveal, useAction, useLoad, useShell, when, words } from '../ui'
+import { Badge, Button, bytes, CleanupButton, Empty, Facts, ForGame, GameIcon, Loading, Notice, OneClickButton, Panel, reveal, useAction, useLoad, useShell, when, words } from '../ui'
 import { BackupTable } from './Backups'
 import { StatusBadges } from './Library'
 import { LogTable } from './Logs'
@@ -28,7 +28,8 @@ function Details({ game }: { game: Game }) {
             <h2 className="text-xl font-semibold">{info.title}</h2>
             <StatusBadges game={game} />
             <div className="flex flex-wrap gap-2 pt-1">
-              <Button tone="primary" onClick={() => go('backport')}>Backport</Button>
+              <OneClickButton gameId={game.id} go={() => go('queue')} />
+              <Button onClick={() => go('backport')}>Backport</Button>
               <Button onClick={() => go('builder')}>Build FPKG</Button>
               <Button onClick={() => go('backups')}>Backups</Button>
               <Button onClick={() => go('restore')}>Restore</Button>

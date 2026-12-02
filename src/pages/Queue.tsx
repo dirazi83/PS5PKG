@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { Badge, Bar, Button, Empty, Loading, Notice, Panel, useAction, useLoad, useShell, when, words } from '../ui'
+import { Badge, Bar, Button, confirmAction, Empty, Loading, Notice, Panel, useAction, useLoad, useShell, when, words } from '../ui'
 import { LogTable } from './Logs'
 
 export default function Queue() {
@@ -23,6 +23,16 @@ export default function Queue() {
         actions={
           <>
             <Button tone={paused ? 'primary' : 'plain'} onClick={() => act(() => api.setPaused(!paused))}>{paused ? 'Resume queue' : 'Pause queue'}</Button>
+            <Button
+              tone="danger"
+              disabled={!jobs.some((j) => ['queued', 'running'].includes(j.status))}
+              onClick={async () => {
+                if (await confirmAction('Cancel every queued job and stop the running ones? Work in progress is rolled back where possible.', 'Cancel all'))
+                  act(api.cancelAllJobs, 'Cancelling')
+              }}
+            >
+              Cancel all
+            </Button>
             <Button onClick={() => act(api.clearHistory, 'History cleared')}>Clear finished</Button>
           </>
         }

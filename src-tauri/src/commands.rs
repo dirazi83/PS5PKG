@@ -195,6 +195,16 @@ pub async fn cancel_job(app: AppState<'_>, job_id: i64) -> Reply<()> {
 }
 
 #[tauri::command]
+pub async fn cancel_all_jobs(app: AppState<'_>) -> Reply<usize> {
+    blocking(&app, |app| app.cancel_all()).await
+}
+
+#[tauri::command]
+pub async fn reset_settings(app: AppState<'_>) -> Reply<()> {
+    blocking(&app, |app| app.save_settings(ps5pkg_core::app::Settings::default())).await
+}
+
+#[tauri::command]
 pub async fn retry_job(app: AppState<'_>, job_id: i64) -> Reply<i64> {
     blocking(&app, move |app| app.retry(job_id)).await
 }

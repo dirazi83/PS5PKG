@@ -60,6 +60,8 @@ pub fn run() {
             commands::jobs,
             commands::cancel_job,
             commands::retry_job,
+            commands::cancel_all_jobs,
+            commands::reset_settings,
             commands::set_paused,
             commands::clear_history,
             commands::dashboard,

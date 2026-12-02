@@ -68,6 +68,23 @@ export function useQueue() {
   return (gameIds: number[], spec: Spec) => act(() => api.enqueue(gameIds, spec), 'Added to the queue')
 }
 
+/** One click: back up, backport to SDK 4 and build the package for one game. */
+export function OneClickButton({ gameId, go }: { gameId: number; go?: () => void }) {
+  const queue = useQueue()
+  return (
+    <Button
+      tone="primary"
+      title="Backs up the game, backports it to SDK 4 and builds a verified FPKG. The game files are not changed."
+      onClick={async () => {
+        await queue([gameId], { kind: 'backport_and_build', target_sdk: 4 })
+        go?.()
+      }}
+    >
+      Backup + Backport + Build
+    </Button>
+  )
+}
+
 /** Irreversible, one game at a time: deletes the game dump and work files after showing exactly what goes. */
 export function CleanupButton({ gameId, ready }: { gameId: number; ready: boolean }) {
   const { notify } = useShell()

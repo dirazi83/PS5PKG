@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type Game } from '../api'
-import { Badge, Button, bytes, CleanupButton, confirmAction, Empty, GameIcon, useAction, useQueue, useShell } from '../ui'
+import { Badge, Button, bytes, CleanupButton, confirmAction, Empty, GameIcon, OneClickButton, useAction, useQueue, useShell } from '../ui'
 
 const FILTERS: Record<string, (g: Game) => boolean> = {
   'All games': () => true,
@@ -134,7 +134,10 @@ export default function Library() {
               </div>
               <div className="truncate text-xs text-muted" title={game.info.path}>{game.info.path}</div>
               <StatusBadges game={game} />
-              <CleanupButton gameId={game.id} ready={game.status.package === 'verified'} />
+              <div className="flex flex-wrap gap-2">
+                <OneClickButton gameId={game.id} go={() => go('queue')} />
+                <CleanupButton gameId={game.id} ready={game.status.package === 'verified'} />
+              </div>
             </div>
           </li>
         ))}

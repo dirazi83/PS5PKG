@@ -1,7 +1,7 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { useEffect, useState } from 'react'
 import { api, ENGINE_NAMES, type EngineKind, type Settings as Values } from '../api'
-import { Button, Facts, Loading, Notice, Panel, pickFolder, reveal, useAction, useLoad } from '../ui'
+import { Button, confirmAction, Facts, Loading, Notice, Panel, pickFolder, reveal, useAction, useLoad } from '../ui'
 
 export default function Settings() {
   const act = useAction()
@@ -11,7 +11,23 @@ export default function Settings() {
   const set = (change: Partial<Values>) => setValues({ ...values, ...change })
   return (
     <div className="space-y-4">
-      <Panel title="Settings" actions={<Button tone="primary" onClick={() => act(() => api.saveSettings(values), 'Settings saved')}>Save</Button>}>
+      <Panel title="Settings" actions={
+        <>
+          <Button
+            tone="danger"
+            onClick={async () => {
+              if (await confirmAction('Reset every setting to its default, including the engine paths? Games, backups and packages are not touched.', 'Reset settings'))
+                act(async () => {
+                  await api.resetSettings()
+                  setValues(await api.getSettings())
+                }, 'Settings reset')
+            }}
+          >
+            Reset all settings
+          </Button>
+          <Button tone="primary" onClick={() => act(() => api.saveSettings(values), 'Settings saved')}>Save</Button>
+        </>
+      }>
         <div className="grid gap-4">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={values.work_in_game_folder} onChange={(e) => set({ work_in_game_folder: e.target.checked })} />

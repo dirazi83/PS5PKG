@@ -533,6 +533,21 @@ impl App {
         Ok(())
     }
 
+    /// Cancels every queued job and asks every running one to stop.
+    pub fn cancel_all(self: &Arc<Self>) -> Result<usize> {
+        let now = fsutil::now();
+        let mut count = 0;
+        for job in self.db.queued()? {
+            count += usize::from(self.db.cancel_queued(job.id, &now)?);
+        }
+        for flag in lock(&self.queue).running.values() {
+            flag.store(true, Ordering::SeqCst);
+            count += 1;
+        }
+        (self.emit)("queue-changed", Value::Null);
+        Ok(count)
+    }
+
     pub fn retry(self: &Arc<Self>, job_id: i64) -> Result<i64> {
         let job = self.db.job(job_id)?;
         if !matches!(job.status.as_str(), "failed" | "cancelled" | "interrupted") {
