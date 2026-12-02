@@ -47,6 +47,7 @@ export default function App() {
   const [progress, setProgress] = useState<Shell['progress']>({})
   const [running, setRunning] = useState<{ id: number; kind: string; key: string }[]>([])
   const [scanning, setScanning] = useState(false)
+  const [scan, setScan] = useState<{ done: number; total: number }>()
 
   const refresh = useCallback(() => setTick((t) => t + 1), [])
   const notify = useCallback((message: string, tone: 'good' | 'bad' = 'good') => {
@@ -59,6 +60,7 @@ export default function App() {
     async (paths: string[]) => {
       if (!paths.length) return
       setScanning(true)
+      setScan(undefined)
       try {
         const result = await api.addFolders(paths)
         if (result.added.length) notify(`Added or updated ${result.added.length} game(s)`)
@@ -69,6 +71,7 @@ export default function App() {
         notify(String(error), 'bad')
       } finally {
         setScanning(false)
+        setScan(undefined)
         refresh()
       }
     },
@@ -88,6 +91,7 @@ export default function App() {
   useEffect(() => {
     const stops = [
       listen('queue-changed', refresh),
+      listen<{ done: number; total: number }>('scan-progress', ({ payload }) => setScan(payload)),
       listen<{ job_id: number; done: number; total: number; current: string }>('progress', ({ payload }) =>
         setProgress((all) => ({ ...all, [payload.job_id]: payload })),
       ),
@@ -139,7 +143,7 @@ export default function App() {
           <header className="flex items-center justify-between gap-3 border-b border-line px-6 py-3">
             <h1 className="text-lg font-semibold">{title}</h1>
             <Button tone="primary" onClick={addFolders} disabled={scanning}>
-              {scanning ? 'Scanning…' : 'Add game folder'}
+              {scanning ? (scan ? `Scanning ${scan.done} / ${scan.total}…` : 'Scanning…') : 'Add game folder'}
             </Button>
           </header>
           <main className="flex-1 overflow-auto p-6 select-text">

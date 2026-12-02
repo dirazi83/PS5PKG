@@ -14,10 +14,13 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// Game folders read at the same time while scanning.
+const SCAN_THREADS: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -201,6 +204,16 @@ impl App {
         }))
     }
 
+    /// A context that tells the window how far a scan has got.
+    pub fn scan_ctx(&self) -> Ctx {
+        let emit = self.emit.clone();
+        Ctx::new(Default::default(), move |event| {
+            if let Event::Progress { done, total, current } = event {
+                emit("scan-progress", json!({ "done": done, "total": total, "current": current }));
+            }
+        })
+    }
+
     pub fn settings(&self) -> Settings {
         lock(&self.settings).clone()
     }
@@ -261,7 +274,8 @@ impl App {
         self.place().dirs(&game.key, Path::new(&game.info.path))
     }
 
-    /// Discovers and analyses games under `folder`. Reads only.
+    /// Discovers games under `folder` with a quick scan: a full one lists every file, which
+    /// takes minutes per game on a network share. "Rescan" does the full scan. Reads only.
     pub fn add_folder(&self, folder: &Path, ctx: &Ctx) -> Result<AddResult> {
         let settings = self.settings();
         let folder = fsutil::canonicalize(folder).with_context(|| format!("{}", folder.display()))?;
@@ -277,18 +291,37 @@ impl App {
         if found.is_empty() {
             bail!("no game folder found (looked for eboot.bin or sce_sys/param.json)");
         }
-        let mut result = AddResult::default();
-        for (index, path) in found.iter().enumerate() {
-            ctx.check()?;
-            ctx.progress(index as u64, found.len() as u64, &path.to_string_lossy());
-            if library.as_ref().is_some_and(|l| fsutil::overlaps(path, l)) {
-                continue;
+        let found: Vec<&PathBuf> =
+            found.iter().filter(|p| !library.as_ref().is_some_and(|l| fsutil::overlaps(p, l))).collect();
+        // Folders on a network share are slow one at a time, so several are read at once.
+        let next = AtomicUsize::new(0);
+        let done = AtomicUsize::new(0);
+        let outcomes = Mutex::new(Vec::new());
+        thread::scope(|scope| {
+            for _ in 0..SCAN_THREADS.min(found.len()) {
+                scope.spawn(|| loop {
+                    let index = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(path) = found.get(index) else { break };
+                    if ctx.cancelled() {
+                        break;
+                    }
+                    let outcome = scanner::analyze_quick(path, ctx)
+                        .and_then(|info| self.db.upsert_game(&backup::game_key(&info), &info, &fsutil::now()))
+                        .map_err(|error| format!("{}: {error:#}", path.display()));
+                    lock(&outcomes).push((index, outcome));
+                    let finished = done.fetch_add(1, Ordering::SeqCst) + 1;
+                    ctx.progress(finished as u64, found.len() as u64, &path.to_string_lossy());
+                });
             }
-            match scanner::analyze(path, ctx)
-                .and_then(|info| self.db.upsert_game(&backup::game_key(&info), &info, &fsutil::now()))
-            {
+        });
+        ctx.check()?;
+        let mut outcomes = outcomes.into_inner().unwrap_or_else(|e| e.into_inner());
+        outcomes.sort_by_key(|(index, _)| *index);
+        let mut result = AddResult::default();
+        for (_, outcome) in outcomes {
+            match outcome {
                 Ok(id) => result.added.push(id),
-                Err(error) => result.errors.push(format!("{}: {error:#}", path.display())),
+                Err(error) => result.errors.push(error),
             }
         }
         Ok(result)

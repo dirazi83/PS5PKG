@@ -56,7 +56,7 @@ function Details({ pkg, onClose }: { pkg: Package; onClose: () => void }) {
           >
             Export build report…
           </Button>
-          {pkg.exists && inLibrary && <CleanupButton gameId={pkg.game_id} />}
+          <CleanupButton gameId={pkg.game_id} ready={pkg.exists && inLibrary} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input type="password" autoComplete="off" aria-label="Passcode" placeholder="Passcode (default zeros)" value={passcode} onChange={(e) => setPasscode(e.target.value)} />

@@ -41,6 +41,8 @@ export interface GameInfo {
   has_param_sfo: boolean
   has_icon: boolean
   size: number
+  /** False after a quick scan: size, file count and the module list are incomplete. */
+  measured: boolean
   file_count: number
   executables: ModuleInfo[]
   warnings: string[]

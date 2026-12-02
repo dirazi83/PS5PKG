@@ -54,7 +54,7 @@ pub async fn add_folders(app: AppState<'_>, paths: Vec<String>) -> Reply<AddResu
     blocking(&app, move |app| {
         let mut all = AddResult::default();
         for path in paths {
-            match app.add_folder(Path::new(&path), &Ctx::silent()) {
+            match app.add_folder(Path::new(&path), &app.scan_ctx()) {
                 Ok(result) => {
                     all.added.extend(result.added);
                     all.errors.extend(result.errors);
@@ -74,7 +74,7 @@ pub async fn library(app: AppState<'_>) -> Reply<Vec<LibraryGame>> {
 
 #[tauri::command]
 pub async fn rescan(app: AppState<'_>, game_id: i64) -> Reply<()> {
-    blocking(&app, move |app| app.rescan(game_id, &Ctx::silent()).map(drop)).await
+    blocking(&app, move |app| app.rescan(game_id, &app.scan_ctx()).map(drop)).await
 }
 
 #[tauri::command]

@@ -6,6 +6,11 @@
 
 use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 
 const PT_SCE_PROCPARAM: u32 = 0x6100_0001;
 const PT_SCE_MODULE_PARAM: u32 = 0x6100_0002;
@@ -79,20 +84,82 @@ pub fn major_of(version: u32) -> u8 {
     (byte >> 4) * 10 + (byte & 0x0F)
 }
 
-fn u16_at(data: &[u8], at: usize) -> Result<u16> {
+/// Where module bytes come from: memory, or a file read only where needed.
+pub trait Bytes {
+    /// Fills `out` from `at`; false when that range is not available.
+    fn read_at(&self, at: usize, out: &mut [u8]) -> bool;
+}
+
+impl Bytes for [u8] {
+    fn read_at(&self, at: usize, out: &mut [u8]) -> bool {
+        match at.checked_add(out.len()).and_then(|end| self.get(at..end)) {
+            Some(found) => {
+                out.copy_from_slice(found);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+const BLOCK: usize = 64 * 1024;
+
+/// A file read in 64 KiB blocks. Headers and parameter segments are a few blocks, so
+/// a module of hundreds of megabytes on a network share is not read in full.
+struct FileBytes {
+    file: RefCell<File>,
+    len: usize,
+    blocks: RefCell<HashMap<usize, Vec<u8>>>,
+    error: RefCell<Option<std::io::Error>>,
+}
+
+impl Bytes for FileBytes {
+    fn read_at(&self, at: usize, out: &mut [u8]) -> bool {
+        let Some(end) = at.checked_add(out.len()).filter(|end| *end <= self.len) else { return false };
+        let mut done = 0;
+        while done < out.len() {
+            let block = (at + done) / BLOCK;
+            let mut blocks = self.blocks.borrow_mut();
+            if let std::collections::hash_map::Entry::Vacant(slot) = blocks.entry(block) {
+                let start = block * BLOCK;
+                let mut data = vec![0u8; BLOCK.min(self.len - start)];
+                let read = (|| {
+                    let mut file = self.file.borrow_mut();
+                    file.seek(SeekFrom::Start(start as u64))?;
+                    file.read_exact(&mut data)
+                })();
+                if let Err(error) = read {
+                    *self.error.borrow_mut() = Some(error);
+                    return false;
+                }
+                slot.insert(data);
+            }
+            let data = &blocks[&block];
+            let from = at + done - block * BLOCK;
+            let n = (data.len() - from).min(end - at - done);
+            out[done..done + n].copy_from_slice(&data[from..from + n]);
+            done += n;
+        }
+        true
+    }
+}
+
+fn u16_at<D: Bytes + ?Sized>(data: &D, at: usize) -> Result<u16> {
     Ok(u16::from_le_bytes(bytes_at(data, at)?))
 }
-fn u32_at(data: &[u8], at: usize) -> Result<u32> {
+fn u32_at<D: Bytes + ?Sized>(data: &D, at: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(bytes_at(data, at)?))
 }
-fn u64_at(data: &[u8], at: usize) -> Result<usize> {
+fn u64_at<D: Bytes + ?Sized>(data: &D, at: usize) -> Result<usize> {
     Ok(usize::try_from(u64::from_le_bytes(bytes_at(data, at)?))?)
 }
-fn bytes_at<const N: usize>(data: &[u8], at: usize) -> Result<[u8; N]> {
-    at.checked_add(N)
-        .and_then(|end| data.get(at..end))
-        .and_then(|s| s.try_into().ok())
-        .ok_or_else(|| anyhow!("file is truncated at offset {at:#x}"))
+fn bytes_at<const N: usize, D: Bytes + ?Sized>(data: &D, at: usize) -> Result<[u8; N]> {
+    let mut out = [0u8; N];
+    if data.read_at(at, &mut out) {
+        Ok(out)
+    } else {
+        Err(anyhow!("file is truncated at offset {at:#x}"))
+    }
 }
 
 struct Phdr {
@@ -101,8 +168,8 @@ struct Phdr {
     filesz: usize,
 }
 
-fn program_headers(data: &[u8], elf: usize) -> Result<Vec<Phdr>> {
-    if data.get(elf + 4) != Some(&2) {
+fn program_headers<D: Bytes + ?Sized>(data: &D, elf: usize) -> Result<Vec<Phdr>> {
+    if bytes_at::<1, D>(data, elf + 4).ok() != Some([2]) {
         bail!("only 64-bit ELF files are supported");
     }
     let table = elf.checked_add(u64_at(data, elf + 0x20)?).ok_or_else(|| anyhow!("bad program header offset"))?;
@@ -124,7 +191,7 @@ fn program_headers(data: &[u8], elf: usize) -> Result<Vec<Phdr>> {
 /// The structure's own size word is not trusted: the reference implementation only
 /// looks at the magic, and real module params are seen with a zero size word. A
 /// zero-filled module param is skipped rather than reported as a read failure.
-fn read_param(data: &[u8], at: usize, kind: u32) -> Result<Option<Param>> {
+fn read_param<D: Bytes + ?Sized>(data: &D, at: usize, kind: u32) -> Result<Option<Param>> {
     let expected = if kind == PT_SCE_PROCPARAM { PROCESS_MAGIC } else { MODULE_MAGIC };
     let magic = u32_at(data, at + 8)?;
     if magic != expected {
@@ -147,7 +214,11 @@ fn is_param(kind: u32) -> bool {
 /// real dump can carry odd or empty param segments beside usable ones. The first
 /// error is returned only when nothing else was found, so the note still explains
 /// why a module came up empty.
-fn collect_params(data: &[u8], headers: &[Phdr], locate: impl Fn(&Phdr) -> Option<usize>) -> Result<Vec<Param>> {
+fn collect_params<D: Bytes + ?Sized>(
+    data: &D,
+    headers: &[Phdr],
+    locate: impl Fn(&Phdr) -> Option<usize>,
+) -> Result<Vec<Param>> {
     let mut params = Vec::new();
     let mut first_error = None;
     for header in headers.iter().filter(|h| is_param(h.kind)) {
@@ -169,7 +240,7 @@ fn collect_params(data: &[u8], headers: &[Phdr], locate: impl Fn(&Phdr) -> Optio
     }
 }
 
-fn parse_elf(data: &[u8]) -> Result<Vec<Param>> {
+fn parse_elf<D: Bytes + ?Sized>(data: &D) -> Result<Vec<Param>> {
     let headers = program_headers(data, 0)?;
     collect_params(data, &headers, |header| Some(header.offset))
 }
@@ -181,7 +252,7 @@ fn parse_elf(data: &[u8]) -> Result<Vec<Param>> {
 /// the original Sony signature/authority while storing plain segments, and those
 /// modules are patchable, so the authority field is never consulted. This matches
 /// `ps5-ultrapack`'s `self_file.py`, which only asks whether every segment is plain.
-fn parse_self(data: &[u8]) -> Result<Vec<Param>> {
+fn parse_self<D: Bytes + ?Sized>(data: &D) -> Result<Vec<Param>> {
     let count = u16_at(data, 0x18)? as usize;
     // (flags, file offset, file size)
     let segments = (0..count)
@@ -191,7 +262,7 @@ fn parse_self(data: &[u8]) -> Result<Vec<Param>> {
         })
         .collect::<Result<Vec<_>>>()?;
     let elf = 0x20 + count * 0x20;
-    if data.get(elf..elf + 4) != Some(b"\x7FELF") {
+    if bytes_at::<4, D>(data, elf).ok() != Some(*b"\x7FELF") {
         bail!("no embedded ELF header");
     }
     let headers = program_headers(data, elf)?;
@@ -227,6 +298,22 @@ pub fn is_header_upgrade(before: &[u8], after: &[u8]) -> bool {
 
 /// Classifies a module. Never fails: problems end up in `note`.
 pub fn inspect(data: &[u8]) -> Module {
+    inspect_in(data)
+}
+
+/// Like `inspect`, reading only the parts of the file it needs. `Err` is a read error.
+pub fn inspect_file(path: &Path) -> std::io::Result<Module> {
+    let file = File::open(path)?;
+    let len = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
+    let source = FileBytes { file: RefCell::new(file), len, blocks: RefCell::default(), error: RefCell::default() };
+    let module = inspect_in(&source);
+    match source.error.into_inner() {
+        Some(error) => Err(error),
+        None => Ok(module),
+    }
+}
+
+fn inspect_in<D: Bytes + ?Sized>(data: &D) -> Module {
     let module = |kind, result: Result<Vec<Param>>, failed_kind| match result {
         Ok(params) => {
             let note = params.is_empty().then(|| "no SDK parameter segment".to_string());
@@ -234,11 +321,12 @@ pub fn inspect(data: &[u8]) -> Module {
         }
         Err(error) => Module { kind: failed_kind, params: Vec::new(), note: Some(error.to_string()) },
     };
-    if data.starts_with(b"\x7FELF") {
+    let magic: [u8; 4] = bytes_at(data, 0).unwrap_or_default();
+    if &magic == b"\x7FELF" {
         module(Kind::Elf, parse_elf(data), Kind::Elf)
-    } else if data.starts_with(&SELF_MAGIC) || data.starts_with(&LEGACY_SELF_MAGIC) {
-        // The header alone says nothing about protection; the authority, the segment
-        // flags and the parameter magic decide.
+    } else if magic == SELF_MAGIC || magic == LEGACY_SELF_MAGIC {
+        // The header alone says nothing about protection; the segment flags and the
+        // parameter magic decide.
         module(Kind::FakeSelf, parse_self(data), Kind::ProtectedSelf)
     } else {
         Module { kind: Kind::Other, params: Vec::new(), note: Some("not an ELF or SELF file".into()) }
@@ -334,6 +422,33 @@ pub mod fixtures {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reading_only_what_is_needed_gives_the_same_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut big = fixtures::elf(9);
+        // A module larger than one block, with its parameter near the start as in the fixture.
+        big.resize(300_000, 0);
+        let cases = [
+            ("elf", fixtures::elf(9)),
+            ("big", big),
+            ("self", fixtures::fake_self(7, 0x3100_0000_0000_0002, 0)),
+            ("encrypted", fixtures::fake_self(7, 0x3100_0000_0000_0002, 0x2)),
+            ("other", b"not a module at all".to_vec()),
+            ("short", b"\x7FELF".to_vec()),
+        ];
+        for (name, data) in cases {
+            let path = dir.path().join(name);
+            std::fs::write(&path, &data).unwrap();
+            let (whole, partial) = (inspect(&data), inspect_file(&path).unwrap());
+            assert_eq!(
+                (whole.kind, whole.sdk_major(), &whole.note),
+                (partial.kind, partial.sdk_major(), &partial.note),
+                "{name}"
+            );
+        }
+        assert!(inspect_file(&dir.path().join("missing")).is_err());
+    }
+
     const FAKE: u64 = 0x3100_0000_0000_0002;
 
     #[test]
@@ -420,15 +535,15 @@ mod tests {
 
     #[test]
     fn accepts_a_module_param_whose_size_word_is_zero() {
-        let mut data = vec![0u8; 0x40];
+        let mut data = [0u8; 0x40];
         data[8..12].copy_from_slice(&MODULE_MAGIC.to_le_bytes());
         data[0x14..0x18].copy_from_slice(&0x0900_0040u32.to_le_bytes());
-        let param = read_param(&data, 0, PT_SCE_MODULE_PARAM).unwrap().unwrap();
+        let param = read_param(&data[..], 0, PT_SCE_MODULE_PARAM).unwrap().unwrap();
         assert_eq!(param.ps5, 0x0900_0040);
         // A zero-filled module param is empty, not a read failure.
-        assert!(read_param(&[0u8; 0x40], 0, PT_SCE_MODULE_PARAM).unwrap().is_none());
+        assert!(read_param(&[0u8; 0x40][..], 0, PT_SCE_MODULE_PARAM).unwrap().is_none());
         // A proc param must always carry its magic.
-        assert!(read_param(&[0u8; 0x40], 0, PT_SCE_PROCPARAM).is_err());
+        assert!(read_param(&[0u8; 0x40][..], 0, PT_SCE_PROCPARAM).is_err());
     }
 
     #[test]

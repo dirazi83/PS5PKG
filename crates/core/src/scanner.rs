@@ -36,10 +36,18 @@ pub struct GameInfo {
     pub has_param_json: bool,
     pub has_param_sfo: bool,
     pub has_icon: bool,
+    /// False after a quick scan: `size`, `file_count` and `executables` are then incomplete.
+    #[serde(default = "measured_by_default")]
+    pub measured: bool,
     pub size: u64,
     pub file_count: u64,
     pub executables: Vec<ModuleInfo>,
     pub warnings: Vec<String>,
+}
+
+// Games stored before quick scans existed were all scanned in full.
+fn measured_by_default() -> bool {
+    true
 }
 
 /// `PPSA12345`: four capitals and five digits. Used as a folder name, so strict.
@@ -143,15 +151,31 @@ pub fn icon(dir: &Path) -> Option<Vec<u8>> {
     (meta.is_file() && meta.len() <= MAX_ICON).then(|| fs::read(path).ok())?
 }
 
+/// Every file is listed: size, file count and all executables. Slow on a network share,
+/// where each file costs a round trip.
 pub fn analyze(dir: &Path, ctx: &Ctx) -> Result<GameInfo> {
-    let tree = fsutil::walk(dir).with_context(|| format!("scanning {}", dir.display()))?;
+    scan(dir, ctx, true)
+}
+
+/// Reads only the metadata files and the `eboot.bin` header, with no walk of the folder.
+/// Size and file count stay unset and only `eboot.bin` is listed, until `analyze` runs.
+pub fn analyze_quick(dir: &Path, ctx: &Ctx) -> Result<GameInfo> {
+    scan(dir, ctx, false)
+}
+
+fn scan(dir: &Path, ctx: &Ctx, deep: bool) -> Result<GameInfo> {
+    let tree = deep.then(|| fsutil::walk(dir).with_context(|| format!("scanning {}", dir.display()))).transpose()?;
     let mut info = GameInfo {
         path: dir.to_string_lossy().into_owned(),
-        size: tree.total,
-        file_count: tree.files.len() as u64,
+        measured: deep,
+        size: tree.as_ref().map_or(0, |t| t.total),
+        file_count: tree.as_ref().map_or(0, |t| t.files.len() as u64),
         ..Default::default()
     };
-    let has = |p: &str| tree.files.iter().any(|f| f.path == p);
+    let has = |p: &str| match &tree {
+        Some(tree) => tree.files.iter().any(|f| f.path == p),
+        None => dir.join(p).is_file(),
+    };
     info.has_eboot = has("eboot.bin");
     info.has_param_json = has("sce_sys/param.json");
     info.has_param_sfo = has("sce_sys/param.sfo");
@@ -210,14 +234,19 @@ pub fn analyze(dir: &Path, ctx: &Ctx) -> Result<GameInfo> {
         info.title = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     }
 
-    for file in tree.files.iter().filter(|f| is_module_path(&f.path)) {
+    let modules: Vec<(String, u64)> = match &tree {
+        Some(tree) => tree.files.iter().filter(|f| is_module_path(&f.path)).map(|f| (f.path.clone(), f.size)).collect(),
+        None if info.has_eboot => vec![("eboot.bin".into(), fs::metadata(dir.join("eboot.bin"))?.len())],
+        None => Vec::new(),
+    };
+    for (path, size) in modules {
         ctx.check()?;
-        let module = elf::inspect(&fs::read(fsutil::safe_join(dir, &file.path)?)?);
+        let module = elf::inspect_file(&fsutil::safe_join(dir, &path)?).with_context(|| format!("reading {path}"))?;
         info.executables.push(ModuleInfo {
-            path: file.path.clone(),
+            path,
             kind: module.kind,
             sdk_major: module.sdk_major(),
-            size: file.size,
+            size,
             note: module.note,
         });
     }
@@ -232,6 +261,34 @@ pub fn analyze(dir: &Path, ctx: &Ctx) -> Result<GameInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_scan_matches_the_full_scan_except_for_what_needs_a_walk() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("PPSA12345-app");
+        fs::create_dir_all(game.join("sce_sys")).unwrap();
+        fs::create_dir_all(game.join("sce_module")).unwrap();
+        fs::write(game.join("eboot.bin"), elf::fixtures::elf(9)).unwrap();
+        fs::write(game.join("sce_module/a.prx"), elf::fixtures::elf(9)).unwrap();
+        fs::write(
+            game.join("sce_sys/param.json"),
+            r#"{"titleId":"PPSA12345","contentId":"UP9000-PPSA12345_00-SYNTHETICFIXTURE","contentVersion":"01.000.000","sdkVersion":"0x0900000000000000"}"#,
+        )
+        .unwrap();
+        let (quick, full) = (analyze_quick(&game, &Ctx::silent()).unwrap(), analyze(&game, &Ctx::silent()).unwrap());
+        assert!(!quick.measured && full.measured);
+        assert_eq!((quick.size, quick.file_count, quick.executables.len()), (0, 0, 1));
+        assert_eq!((full.file_count, full.executables.len()), (3, 2));
+        let same = |i: &GameInfo| {
+            (i.title.clone(), i.title_id.clone(), i.content_id.clone(), i.sdk_major, i.has_eboot, i.has_param_json)
+        };
+        assert_eq!(same(&quick), same(&full));
+        assert_eq!(quick.sdk_major, Some(9));
+        // A game stored before quick scans existed counts as measured.
+        let mut stored = serde_json::to_value(&quick).unwrap();
+        stored.as_object_mut().unwrap().remove("measured");
+        assert!(serde_json::from_value::<GameInfo>(stored).unwrap().measured);
+    }
 
     #[test]
     fn id_formats() {

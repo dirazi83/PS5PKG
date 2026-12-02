@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type Game, type WorkspaceView } from '../api'
-import { Badge, Button, bytes, Empty, Facts, ForGame, GameIcon, Loading, Notice, Panel, reveal, useAction, useLoad, useShell, when, words } from '../ui'
+import { Badge, Button, bytes, CleanupButton, Empty, Facts, ForGame, GameIcon, Loading, Notice, Panel, reveal, useAction, useLoad, useShell, when, words } from '../ui'
 import { BackupTable } from './Backups'
 import { StatusBadges } from './Library'
 import { LogTable } from './Logs'
@@ -33,6 +33,7 @@ function Details({ game }: { game: Game }) {
               <Button onClick={() => go('backups')}>Backups</Button>
               <Button onClick={() => go('restore')}>Restore</Button>
               <Button onClick={() => act(() => api.rescan(game.id), 'Rescanned')}>Rescan</Button>
+              <CleanupButton gameId={game.id} ready={game.status.package === 'verified'} />
             </div>
           </div>
         </div>
@@ -62,6 +63,7 @@ function Tab({ tab, game, view }: { tab: string; game: Game; view: WorkspaceView
   if (tab === 'Overview')
     return (
       <>
+        {!info.measured && <Notice>Quick scan: the size, file count and full module list are not read yet. Press Rescan to read them (slow on a network share). Backport and Build read what they need themselves.</Notice>}
         {info.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
         <Panel title="Game information">
           <Facts
@@ -73,8 +75,8 @@ function Tab({ tab, game, view }: { tab: string; game: Game; view: WorkspaceView
               ['SDK (param.json)', info.param_sdk],
               ['Required firmware', info.required_firmware ?? 'Not reliably stated'],
               ['Metadata', [info.has_param_json && 'param.json', info.has_param_sfo && 'param.sfo'].filter(Boolean).join(', ') || 'none'],
-              ['Folder size', bytes(info.size)],
-              ['Files', info.file_count],
+              ['Folder size', info.measured ? bytes(info.size) : 'Not measured yet'],
+              ['Files', info.measured ? info.file_count : 'Not measured yet'],
               ['Scanned', when(game.scanned_at)],
             ]}
           />

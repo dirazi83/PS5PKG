@@ -85,7 +85,7 @@ On Windows use `scripts/build-engine.ps1`. The result is `engine/dist/ps5pkg-eng
 
 ## Use
 
-1. Press **Add game folder**, or drop folders on the window. Any folder with `eboot.bin` or `sce_sys/param.json` is found.
+1. Press **Add game folder**, or drop folders on the window. Any folder with `eboot.bin` or `sce_sys/param.json` is found. This is a quick scan that reads only the metadata and the `eboot.bin` header, so about 100 games on a network share take seconds. Sizes and the full module list show as not measured until you press **Rescan** on a game, which lists every file and is slow on a network share.
 2. In **Backport**, pick the target SDK, read the plan and press **Start backport**. A backup is made and verified first.
 3. In **Modifications**, see every changed file with sizes, hashes, time and the operation that changed it. Compare or restore files, or copy a folder of changes over the working copy.
 4. In **Restore Manager**, restore everything, selected files or an earlier snapshot. A preview comes first, and the state being replaced is saved.

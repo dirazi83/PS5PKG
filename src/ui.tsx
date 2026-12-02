@@ -68,8 +68,8 @@ export function useQueue() {
   return (gameIds: number[], spec: Spec) => act(() => api.enqueue(gameIds, spec), 'Added to the queue')
 }
 
-/** Irreversible: deletes the game dump and work files after showing exactly what goes. */
-export function CleanupButton({ gameId }: { gameId: number }) {
+/** Irreversible, one game at a time: deletes the game dump and work files after showing exactly what goes. */
+export function CleanupButton({ gameId, ready }: { gameId: number; ready: boolean }) {
   const { notify } = useShell()
   const queue = useQueue()
   const [busy, setBusy] = useState(false)
@@ -83,7 +83,7 @@ export function CleanupButton({ gameId }: { gameId: number }) {
         `Game folder:\n${plan.game_folder}`,
         ...(plan.work_folder.startsWith(plan.game_folder) ? [] : [`Work folder:\n${plan.work_folder}`]),
         `Kept:\n${plan.keep.join('\n')}`,
-        'The package checksum is checked first. If the package does not install, you will have to dump the game again. This cannot be undone.',
+        'Only continue if you have already installed and tested the package. Its checksum is checked first. If it does not work, you will have to dump the game again. This cannot be undone.',
       ].join('\n\n')
       const agreed = await ask(message, { title: 'Delete everything but the package', kind: 'warning', okLabel: 'Delete permanently', cancelLabel: 'Cancel' })
       if (agreed) await queue([gameId], { kind: 'cleanup' })
@@ -94,7 +94,7 @@ export function CleanupButton({ gameId }: { gameId: number }) {
     }
   }
   return (
-    <Button tone="danger" disabled={busy} onClick={start}>
+    <Button tone="danger" disabled={busy || !ready} title={ready ? undefined : 'Available once a verified package has been built'} onClick={start}>
       {busy ? 'Checking…' : 'Delete all but PKG…'}
     </Button>
   )

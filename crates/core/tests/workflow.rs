@@ -464,6 +464,31 @@ fn queue_runs_one_job_per_game_in_order_and_logs() {
 }
 
 #[test]
+fn scanning_many_games_at_once_keeps_every_game_in_order() {
+    let f = fixture();
+    let app = open_app(&f);
+    for n in 0..13 {
+        game(&f.root.join(format!("many/g{n:02}")), 9);
+    }
+    // One folder that is not a game is reported, not fatal.
+    write(&f.root, "many/g07/sce_sys/param.json", b"{broken");
+    let done = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let seen = done.clone();
+    let ctx = Ctx::new(Default::default(), move |e| {
+        if let Event::Progress { done, .. } = e {
+            seen.fetch_max(done, Ordering::SeqCst);
+        }
+    });
+    let result = app.add_folder(&f.root.join("many"), &ctx).unwrap();
+    assert_eq!((result.added.len(), result.errors.len()), (13, 0), "{:?}", result.errors);
+    assert_eq!(done.load(Ordering::SeqCst), 13);
+    let paths: Vec<String> = result.added.iter().map(|id| app.db.game(*id).unwrap().info.path).collect();
+    let mut sorted = paths.clone();
+    sorted.sort();
+    assert_eq!(paths, sorted);
+}
+
+#[test]
 fn jobs_left_running_by_a_crash_are_marked_interrupted() {
     let f = fixture();
     let app = open_app(&f);

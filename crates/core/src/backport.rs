@@ -101,7 +101,7 @@ pub fn plan(root: &Path, target_sdk: u8) -> Result<Plan> {
     let mut items = Vec::new();
     let mut eboot_sdk = None;
     for file in fsutil::walk(root)?.files.iter().filter(|f| scanner::is_module_path(&f.path)) {
-        let module = elf::inspect(&fs::read(fsutil::safe_join(root, &file.path)?)?);
+        let module = elf::inspect_file(&fsutil::safe_join(root, &file.path)?)?;
         let sdk = module.sdk_major();
         if file.path == "eboot.bin" {
             eboot_sdk = sdk;
@@ -112,7 +112,7 @@ pub fn plan(root: &Path, target_sdk: u8) -> Result<Plan> {
             (Kind::Elf | Kind::FakeSelf, None) => (Action::Skip, None, module.note),
             (Kind::ProtectedSelf, _) => {
                 let twin = fsutil::safe_join(&root.join("decrypted"), &file.path)?;
-                let decrypted = twin.is_file().then(|| fs::read(&twin)).transpose()?.map(|d| elf::inspect(&d));
+                let decrypted = twin.is_file().then(|| elf::inspect_file(&twin)).transpose()?;
                 match decrypted.filter(|m| m.patchable()) {
                     Some(m) => (Action::ReplaceAndPatch, m.sdk_major(), Some("uses decrypted/<same path>".into())),
                     None => (Action::Blocked, None, module.note),

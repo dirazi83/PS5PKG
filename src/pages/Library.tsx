@@ -15,7 +15,7 @@ const SORTS: Record<string, (a: Game, b: Game) => number> = {
   Title: (a, b) => a.info.title.localeCompare(b.info.title),
   'Title ID': (a, b) => a.key.localeCompare(b.key),
   SDK: (a, b) => (b.info.sdk_major ?? 0) - (a.info.sdk_major ?? 0),
-  Size: (a, b) => b.info.size - a.info.size,
+  Size: (a, b) => b.info.size - a.info.size, // unmeasured games sort last
 }
 
 export function StatusBadges({ game }: { game: Game }) {
@@ -130,11 +130,11 @@ export default function Library() {
                 {game.info.title}
               </button>
               <div className="text-muted">
-                {game.key} · v{game.info.version ?? '?'} · SDK {game.info.sdk_major ?? '?'} · {bytes(game.info.size)}
+                {game.key} · v{game.info.version ?? '?'} · SDK {game.info.sdk_major ?? '?'} · {game.info.measured ? bytes(game.info.size) : 'size not measured'}
               </div>
               <div className="truncate text-xs text-muted" title={game.info.path}>{game.info.path}</div>
               <StatusBadges game={game} />
-              {game.status.package === 'verified' && <CleanupButton gameId={game.id} />}
+              <CleanupButton gameId={game.id} ready={game.status.package === 'verified'} />
             </div>
           </li>
         ))}
