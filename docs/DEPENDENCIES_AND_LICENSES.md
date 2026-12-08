@@ -39,7 +39,7 @@ Points to know:
 - `engine/Sha3Fallback.cs` is added to the library at build time, without editing upstream files, because .NET offers no SHA3-256 on macOS or Windows 10. The operating system's implementation is used where it exists. The fallback self-tests against FIPS 202 vectors and matched Python `hashlib` on 14 sizes from 0 bytes to 1 MiB.
 
 - The library embeds debug signing key material and a `right.sprx` module whose origin its documentation does not state. **Do not redistribute a compiled helper** without settling that. This repository contains neither.
-- The desktop app talks to the helper over stdin/stdout and links none of it. A licence for the rest of this repository has **not been chosen**; that is the owner's decision. Choosing GPL-3.0-or-later is the simplest consistent option.
+- The desktop app talks to the helper over stdin/stdout and links none of it. The whole repository is licensed GPL-3.0-or-later (see [LICENSE](../LICENSE)).
 
 ## The fpkg-cli packaging engine
 
@@ -51,7 +51,7 @@ Sony SDK or Publishing Tools, Sony system libraries (including fakelib sets), co
 
 ## Reference consulted
 
-`crates/core/src/elf.rs` decides whether a SELF can be modified from its segment flags, following the behaviour of `knutwurst/ps5-ultrapack` (`backend/self_file.py`, GPL-3.0), as recorded in [HANDOFF.md](HANDOFF.md). Whether any code was adapted has not been reviewed; settle that before choosing a licence for this repository.
+`crates/core/src/elf.rs` decides whether a SELF can be modified from its segment flags, following the behaviour of `knutwurst/ps5-ultrapack` (`backend/self_file.py`, GPL-3.0), as recorded in [HANDOFF.md](HANDOFF.md). Both are GPL-3.0, which is compatible with this repository's GPL-3.0-or-later licence.
 
 ## Independent reimplementation
 

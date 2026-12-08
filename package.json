@@ -24,5 +24,6 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
-  }
+  },
+  "license": "GPL-3.0-or-later"
 }
