@@ -28,7 +28,7 @@ thrash the array). Scan uses 8 threads internally. Nothing else needs tuning.
    (Apps → Discover Apps → Custom App → Install via YAML). Change
    `/mnt/tank/games` to your games dataset.
 4. Open `http://<nas-ip>:33303` and add the game folders by their container
-   paths, e.g. `/games/007 First Light/PPSA11386-app0`.
+   paths, e.g. `/games/Some Game/PPSA00000-app`.
 
 ## Packaging engine
 

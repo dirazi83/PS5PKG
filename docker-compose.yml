@@ -15,7 +15,7 @@ services:
       # Your game dumps. Writable, because packages, backups and working copies
       # go in each game's _PS5PKG folder and "Delete all but PKG" removes dumps.
       # Game files themselves are only read. Add games in the UI by container
-      # path, e.g. /games/007 First Light/PPSA11386-app0
+      # path, e.g. /games/Some Game/PPSA00000-app
       - /mnt/tank/games:/games
       # The fpkg-cli packaging engine downloads itself into /data on the first
       # build (Linux x64 build of PSVIETHOA FPKG Builder 3.3.0, SHA-256 checked).
