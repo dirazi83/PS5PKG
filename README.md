@@ -1,5 +1,11 @@
 # PS5PKG
 
+[![CI](https://github.com/dirazi83/PS5PKG/actions/workflows/ci.yml/badge.svg)](https://github.com/dirazi83/PS5PKG/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/dirazi83/PS5PKG)](https://github.com/dirazi83/PS5PKG/releases/latest)
+[![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
+
+![Game Library](docs/screenshots/library.jpg)
+
 **PS5 game dump backport and FPKG builder.** PS5PKG manages a library of extracted PS5 game dumps. It backs each one up and verifies it, lowers the SDK version of its executables in a separate working copy, and builds a verified fake package (FPKG) from the result or straight from the dump. It runs as a desktop app on macOS and Windows, or as a self-hosted web app on Linux, Docker or TrueNAS SCALE.
 
 Your game files are only ever read. Every change happens in a working copy, and every package is unpacked and compared file by file before it counts. The one action that deletes game files is **Delete all but PKG**, which you start yourself, one game at a time, after a verified build.
@@ -126,6 +132,14 @@ Each game's backups, working copy, snapshots, packages and logs are kept in a `_
 ---
 
 ## Screens
+
+| Game page | FPKG Builder preflight |
+|---|---|
+| ![Game page](docs/screenshots/game.jpg) | ![FPKG Builder](docs/screenshots/builder.jpg) |
+| **Dashboard** | **Build Queue** |
+| ![Dashboard](docs/screenshots/dashboard.jpg) | ![Build Queue](docs/screenshots/queue.jpg) |
+
+The screenshots use a demo library of made-up games, so the builder flags their placeholder executables.
 
 | Screen | What it is for |
 |---|---|
@@ -331,4 +345,4 @@ PlayStation and PS5 are trademarks of Sony Interactive Entertainment. PS5PKG is 
 
 ## Licence
 
-`engine/` is GPL-3.0-or-later because it links LibProsperoPKG. No licence has been chosen for the rest of the repository yet. See [docs/DEPENDENCIES_AND_LICENSES.md](docs/DEPENDENCIES_AND_LICENSES.md).
+PS5PKG is free software under the [GNU General Public License v3.0 or later](LICENSE). The packaging engine it downloads is a separate program with its own terms. See [docs/DEPENDENCIES_AND_LICENSES.md](docs/DEPENDENCIES_AND_LICENSES.md).
