@@ -296,6 +296,11 @@ pub fn is_header_upgrade(before: &[u8], after: &[u8]) -> bool {
     before.starts_with(&LEGACY_SELF_MAGIC) && after.starts_with(&SELF_MAGIC)
 }
 
+/// True when both start with a SELF magic, old or current.
+pub fn is_self(data: &[u8]) -> bool {
+    data.starts_with(&SELF_MAGIC) || data.starts_with(&LEGACY_SELF_MAGIC)
+}
+
 /// Classifies a module. Never fails: problems end up in `note`.
 pub fn inspect(data: &[u8]) -> Module {
     inspect_in(data)

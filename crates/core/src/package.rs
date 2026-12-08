@@ -461,6 +461,7 @@ pub fn compare_unpacked(staging: &Path, unpacked: &Path, engine: &Engine, ctx: &
     let mut result = Comparison::default();
     let mut upgraded = Vec::new();
     let mut zeroed = Vec::new();
+    let mut padded = Vec::new();
     let staged = fsutil::walk(staging)?;
     for (done, file) in staged.files.iter().filter(|f| !excluded(&f.path)).enumerate() {
         ctx.check()?;
@@ -488,6 +489,9 @@ pub fn compare_unpacked(staging: &Path, unpacked: &Path, engine: &Engine, ctx: &
         } else if engine.upgrades_self_headers() && same_but_zeroed_solid_blocks(&expected, &extracted, ctx)? {
             zeroed.push(file.path.clone());
             result.compared += 1;
+        } else if engine.upgrades_self_headers() && same_but_trailer_padding(&expected, &extracted, ctx)? {
+            padded.push(file.path.clone());
+            result.compared += 1;
         } else {
             result.mismatched.push(format!("{} differs", file.path));
         }
@@ -496,6 +500,12 @@ pub fn compare_unpacked(staging: &Path, unpacked: &Path, engine: &Engine, ctx: &
         result.notes.push(format!(
             "the engine changed the 4-byte SELF header to the current form on {} (all other bytes match)",
             upgraded.join(", ")
+        ));
+    }
+    if !padded.is_empty() {
+        result.notes.push(format!(
+            "the engine inserted {TRAILER_PADDING} zero bytes into the trailing module list of {} (every byte before and after matches)",
+            padded.join(", ")
         ));
     }
     if !zeroed.is_empty() {
@@ -528,6 +538,66 @@ fn same_but_self_header(before: &Path, after: &Path, ctx: &Ctx) -> Result<bool> 
             return Ok(false);
         }
     }
+}
+
+/// Bytes fpkg-cli inserts into the trailing module list of some SELF files.
+const TRAILER_PADDING: usize = 8;
+/// How close to the end of the file the insertion must be.
+const TRAILER_WINDOW: u64 = 64 * 1024;
+
+/// fpkg-cli rewrites the trailing module list of some SELF files: it inserts
+/// eight zero bytes at one point and shifts the rest unchanged. The older
+/// header magic may also be upgraded. Anything else is a real difference.
+fn same_but_trailer_padding(before: &Path, after: &Path, ctx: &Ctx) -> Result<bool> {
+    let (mut a, mut b) = (fs::File::open(before)?, fs::File::open(after)?);
+    let (len_a, len_b) = (a.metadata()?.len(), b.metadata()?.len());
+    if len_b != len_a + TRAILER_PADDING as u64 {
+        return Ok(false);
+    }
+    const BLOCK: usize = 1 << 20;
+    let (mut left, mut right) = (vec![0u8; BLOCK], vec![0u8; BLOCK]);
+    let mut offset = 0u64;
+    let mut first = true;
+    // Find the first byte that differs, allowing only the header upgrade.
+    let split = loop {
+        ctx.check()?;
+        let n = read_block(&mut a, &mut left)?;
+        if n == 0 {
+            return Ok(false);
+        }
+        if read_block(&mut b, &mut right[..n])? != n {
+            return Ok(false);
+        }
+        if first {
+            first = false;
+            if !elf::is_self(&left[..n]) || !elf::is_self(&right[..n]) {
+                return Ok(false);
+            }
+            if left[..4] != right[..4] {
+                if !elf::is_header_upgrade(&left[..4], &right[..4]) {
+                    return Ok(false);
+                }
+                right[..4].copy_from_slice(&left[..4]);
+            }
+        }
+        if let Some(at) = left[..n].iter().zip(&right[..n]).position(|(x, y)| x != y) {
+            break offset + at as u64;
+        }
+        offset += n as u64;
+    };
+    if len_a - split > TRAILER_WINDOW {
+        return Ok(false);
+    }
+    // From the split: eight zeros in `after`, then the rest of `before` unchanged.
+    use std::io::{Seek, SeekFrom};
+    a.seek(SeekFrom::Start(split))?;
+    b.seek(SeekFrom::Start(split))?;
+    let (mut tail_a, mut tail_b) = (Vec::new(), Vec::new());
+    a.read_to_end(&mut tail_a)?;
+    b.read_to_end(&mut tail_b)?;
+    Ok(tail_b.len() == tail_a.len() + TRAILER_PADDING
+        && tail_b[..TRAILER_PADDING].iter().all(|&x| x == 0)
+        && tail_b[TRAILER_PADDING..] == tail_a[..])
 }
 
 /// Reads `buffer.len()` bytes unless the file ends first.
@@ -646,6 +716,49 @@ mod tests {
         assert_eq!(fs::read_to_string(&to).unwrap(), "old");
         publish(&from, &to, true).unwrap();
         assert_eq!(fs::read_to_string(&to).unwrap(), "new");
+    }
+
+    #[test]
+    fn eight_zero_bytes_in_the_trailing_module_list_are_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (want, got) = (dir.path().join("want"), dir.path().join("got"));
+        let ctx = Ctx::silent();
+        // An old-header SELF with a body and a trailing module list.
+        let mut source = vec![0x4F, 0x15, 0x3D, 0x1D];
+        source.extend((0..5000u32).map(|n| (n * 13 + 1) as u8));
+        source.extend_from_slice(&[0, 0, 0, 0]);
+        let split = source.len();
+        source.extend_from_slice(b"\x16\x00\x08libc:\x02\x00\x00\x09");
+        let mut output = source.clone();
+        output[..4].copy_from_slice(&[0x54, 0x14, 0xF5, 0xEE]);
+        output.splice(split..split, [0u8; 8]);
+        fs::write(&want, &source).unwrap();
+        fs::write(&got, &output).unwrap();
+        assert!(same_but_trailer_padding(&want, &got, &ctx).unwrap());
+
+        // Non-zero inserted bytes are a real difference.
+        let mut bad = output.clone();
+        bad[split + 3] = 1;
+        fs::write(&got, &bad).unwrap();
+        assert!(!same_but_trailer_padding(&want, &got, &ctx).unwrap());
+        // So is a changed byte after the insertion.
+        let mut bad = output.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        fs::write(&got, &bad).unwrap();
+        assert!(!same_but_trailer_padding(&want, &got, &ctx).unwrap());
+        // And a changed byte in the body before it.
+        let mut bad = output.clone();
+        bad[100] ^= 1;
+        fs::write(&got, &bad).unwrap();
+        assert!(!same_but_trailer_padding(&want, &got, &ctx).unwrap());
+        // Files that are not SELF files are never excused.
+        let mut plain = source.clone();
+        plain[..4].copy_from_slice(b"DATA");
+        let mut plain_out = plain.clone();
+        plain_out.splice(split..split, [0u8; 8]);
+        fs::write(&want, &plain).unwrap();
+        fs::write(&got, &plain_out).unwrap();
+        assert!(!same_but_trailer_padding(&want, &got, &ctx).unwrap());
     }
 
     #[test]
