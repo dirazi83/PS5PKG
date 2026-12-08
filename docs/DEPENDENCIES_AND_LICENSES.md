@@ -41,9 +41,9 @@ Points to know:
 - The library embeds debug signing key material and a `right.sprx` module whose origin its documentation does not state. **Do not redistribute a compiled helper** without settling that. This repository contains neither.
 - The desktop app talks to the helper over stdin/stdout and links none of it. A licence for the rest of this repository has **not been chosen**; that is the owner's decision. Choosing GPL-3.0-or-later is the simplest consistent option.
 
-## Optional: your own fpkg-cli
+## The fpkg-cli packaging engine
 
-PSVIETHOA FPKG Builder is not downloaded, bundled or copied. Its application code has no licence file. If you install it yourself, this app runs its `fpkg-cli` as a separate program, always with `--no-sony-sdk --backend=builtin`. The release you download also contains Sony publishing tools; whether you may have them is your responsibility.
+PSVIETHOA FPKG Builder is not bundled or redistributed. On first use the app downloads the pinned 3.3.0 release for the current system from the project's own GitHub releases, checks its published SHA-256, and keeps it in the app's data folder. Its application code has no licence file. The app runs its `fpkg-cli` (downloaded, or your own copy chosen in Settings) as a separate program, always with `--no-sony-sdk --backend=builtin`. The release you download also contains Sony publishing tools; whether you may have them is your responsibility.
 
 ## Never included
 

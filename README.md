@@ -1,118 +1,334 @@
-# PS5PKG: PS5 backport and FPKG builder
+# PS5PKG
 
-A desktop app that backs up an extracted PS5 game dump, lowers the SDK version of its executables in a separate working copy, restores any of it, and builds a debug package. It does not change your game files. By default it adds one work folder, `_PS5PKG`, inside the game folder. The one action that removes game files is the cleanup you start yourself after a build.
+**PS5 game dump backport and FPKG builder.** PS5PKG manages a library of extracted PS5 game dumps. It backs each one up and verifies it, lowers the SDK version of its executables in a separate working copy, and builds a verified fake package (FPKG) from the result or straight from the dump. It runs as a desktop app on macOS and Windows, or as a self-hosted web app on Linux, Docker or TrueNAS SCALE.
 
-Use it only with games and consoles you are entitled to use.
+Your game files are only ever read. Every change happens in a working copy, and every package is unpacked and compared file by file before it counts. The one action that deletes game files is **Delete all but PKG**, which you start yourself, one game at a time, after a verified build.
 
-## Status on 2026-12-01
+> Use PS5PKG only with games you own and consoles you are entitled to modify.
 
-| Area | State |
+---
+
+## Contents
+
+- [Features](#features)
+- [Download](#download)
+- [Quick start](#quick-start)
+- [How it works](#how-it-works)
+- [Screens](#screens)
+- [The packaging engine](#the-packaging-engine)
+- [Self-hosted web app (Docker and TrueNAS)](#self-hosted-web-app-docker-and-truenas)
+- [Settings and data](#settings-and-data)
+- [Network shares](#network-shares)
+- [Limits](#limits)
+- [Build from source](#build-from-source)
+- [Project status](#project-status)
+- [Credits](#credits)
+- [Licence](#licence)
+
+---
+
+## Features
+
+### Library
+- **Add game folders** with the button or by dropping folders on the window. Any folder with `eboot.bin` or `sce_sys/param.json` is found, up to a configurable depth.
+- **Quick scan.** Adding reads only the metadata and the `eboot.bin` header, using 8 threads, so about 100 games on a network share take seconds. **Rescan** a game to measure its size and list every module.
+- Title, title ID, content ID, version, SDK, cover icon and status badges (backup, backport, package) for each game.
+- Search, filter, sort and multi-select.
+
+### Backup and restore
+- **Verified backups.** Every file is hashed (SHA-256) while it is copied, then the copy is hashed again and compared. An interrupted backup resumes where it stopped.
+- **Working copy.** Each game gets one working copy made from a verified backup. Every change is recorded.
+- **Modifications.** See every changed file with its size, hashes, time and the operation that changed it. Compare files, restore single files, or copy a folder of your own changes over the working copy.
+- **Restore Manager.** Restore everything, selected files or an earlier snapshot. A preview comes first, and the state being replaced is saved.
+- **Recovery.** An operation cut short by a crash or power loss is detected and can be finished or rolled back.
+
+### Backport
+- Lowers the SDK version recorded in each executable to the target you pick (SDK 1 to 10), in the working copy only.
+- A plan lists every module first, with what will change and what cannot, for example encrypted or compressed executables.
+- Optional fakelib folder and fake signing of raw ELF files.
+- A game already at or below the target is left as it is.
+
+### Packages
+- **Convert to PKG** builds a package straight from the dump as it is, with no backup and no backport. Use it for consoles that run the game without a backport. It works on one game or many.
+- **Backup + Backport + Build** does the whole chain for one game in one click (target SDK 4).
+- **Backport + Build FPKG** does the same for every ticked game, at the SDK you choose. Each game gets one queued job. If a game's backport fails, nothing is built for it and the other games carry on.
+- **FPKG Builder** lets you choose the source (backported working copy, verified backup, or the game folder as it is), the output folder, the file name and the passcode, and shows a preflight checklist before anything runs.
+- **Verified packages.** Every package is unpacked and compared with the files that went in. Only then is it marked verified. A JSON report is written beside each package.
+- **Package Manager** lists every package with its checksum and report. It can verify a package again, inspect one, record whether it worked on your console, and export reports.
+
+### Delete all but PKG
+After a verified build, this permanently deletes the game dump, its backups, the working copy and the snapshots. It keeps every `.pkg` file and moves the verified one to the top of the game folder.
+- The button stays disabled until the game has a verified package.
+- It works one game at a time, and you confirm a list of exactly what goes and what stays.
+- Nothing is deleted if the package checksum no longer matches, another game folder lies inside, or jobs for the game are waiting. Install and test the package first: after this you would have to dump the game again.
+
+### Job queue
+- Jobs run in the background, with progress and a log per job.
+- **Pause** and **resume** the queue, **cancel** one job or **Cancel all**, **retry** failed jobs, and clear finished ones.
+- Parallel jobs (1 to 4).
+
+### Everything else
+- **Dashboard** with library totals, recent activity and unfinished operations.
+- **Logs** for every operation, searchable, with a per-game log file in the game's work folder.
+- **Settings**, including **Reset all settings**.
+- **Diagnostics export** for bug reports.
+- **Portable mode** that keeps settings beside the program.
+- No telemetry. The only network access is the one-time engine download.
+
+---
+
+## Download
+
+Builds are attached to the [latest release](../../releases/latest).
+
+| System | Files |
 |---|---|
-| Scan, library, backup, working copy, modifications, restore, queue, logs | Implemented. Automated tests pass on macOS arm64 with made-up files |
-| SDK-version backport | Patching executables is tested on made-up files only, never on a console |
-| Packaging with your own `fpkg-cli` | Release 3.3.0 on macOS arm64. Made-up packages verified locally and on an SMB share. One full-size build passed the file comparison, and its owner reported that it installs and runs (one title, one console) |
-| Packaging with the LibProsperoPkg helper | Does not work. It builds a file but cannot read it back, so verification fails |
-| macOS arm64 app | Builds with a `.dmg` and a portable `.zip`. Ad-hoc signed, not notarized |
-| Windows x64 | Built on GitHub with an installer (2026-12-01). Tests pass there, except the `fpkg-cli` adapter tests, which run on Unix only. Not yet run on a Windows PC, and `fpkg-cli` on Windows is untested |
-| Linux, macOS Intel | Not built or tested. `build.yml` covers them but has never run |
+| macOS (Apple silicon) | `PS5PKG_<version>_aarch64.dmg`, or the portable `.zip` |
+| Windows x64 | `PS5PKG_<version>_x64-setup.exe` installer, or the portable `.exe` |
+| Linux, Docker, TrueNAS SCALE | The container image (see [Self-hosted web app](#self-hosted-web-app-docker-and-truenas)) |
 
-Automated tests use only made-up files. The console result above says nothing about other games or firmware.
+Checksums are in `SHA256SUMS.txt` and `SHA256SUMS-windows.txt`. The apps are not signed by an identified developer:
+- **macOS:** right-click the app and choose **Open** the first time.
+- **Windows:** in the SmartScreen warning, choose **More info → Run anyway**.
 
-## What it does not do
+---
 
-- Decrypt anything. Encrypted or compressed executables need a decrypted copy in `decrypted/<same path>`. A dump decrypted elsewhere is patched in place.
-- Include Sony software, system libraries or keys of its own. You supply any fakelib files.
-- Make a game run. Many games need library replacements or code fixes beyond the SDK number.
-- Read `.exfat`, `.ffpfsc` or `.ffpkg` images, or build update and DLC packages.
+## Quick start
 
-## Build the app
+1. Install and open PS5PKG.
+2. Press **Add game folder** and choose a folder that holds your dumps, or one dump.
+3. On a game card, choose one:
+   - **Convert to PKG** to package the dump as it is.
+   - **Backup + Backport + Build** to back it up, lower it to SDK 4 and package it.
+4. Watch **Build Queue**. The first build downloads the packaging engine, once.
+5. Find the package in **Package Manager**, or in the game's `_PS5PKG/Packages` folder.
+6. Install and test it on your console. Then, if you want the space back, press **Delete all but PKG…**.
 
-Needs Rust (stable), Node 24 and the [Tauri system requirements](https://tauri.app/start/prerequisites/).
+---
+
+## How it works
+
+```
+game dump (read only)
+   │
+   ├─ Convert to PKG ───────────────────────────────┐
+   │                                                │
+   └─ Backup (hashed, verified)                     │
+         └─ Working copy                            │
+               └─ Backport (SDK patch, recorded)    │
+                     └─ Build ──────────────────────┤
+                                                    ▼
+                         staging → fpkg-cli → unpack → compare → verified .pkg + report
+```
+
+Each game's backups, working copy, snapshots, packages and logs are kept in a `_PS5PKG` folder inside the game folder. Scans, backups and packages leave that folder out. It can grow to several times the game's size. In **Settings** you can move all work to one library folder instead.
+
+---
+
+## Screens
+
+| Screen | What it is for |
+|---|---|
+| Dashboard | Totals, recent jobs, unfinished operations |
+| Game Library | All games, selection, one-click and bulk actions |
+| Game page | One game's details, backups, history, modified files, packages and logs |
+| Backport | Plan and start a backport |
+| Modifications | Changed files, compare, restore, copy in a folder of changes |
+| Backup Manager | Backups, verification, interrupted backups |
+| Restore Manager | Restore files or snapshots, with a preview |
+| FPKG Builder | Choose a source and options, preflight, build |
+| Build Queue | Jobs, progress, cancel, retry, pause |
+| Package Manager | Packages, reports, re-verify, console result, delete all but PKG |
+| Logs | Every operation, searchable |
+| Settings | Work folder, parallel jobs, engines, scan depth, reset |
+
+---
+
+## The packaging engine
+
+PS5PKG packages with `fpkg-cli` from **PSVIETHOA FPKG Builder 3.3.0**. You don't need to install it:
+
+- **Download:** the first build downloads the release for your system (Windows x64, macOS, Linux x64 or arm64) from its own GitHub release page.
+- **Check:** the download is checked against the SHA-256 published for that release and is never run if it differs.
+- **Storage:** it is kept in the app's data folder.
+- **Your own copy:** you can choose your own copy under **Settings → fpkg-cli**, which then takes priority.
+
+PS5PKG always runs it with `--no-sony-sdk --backend=builtin`, so the Sony tools that the release also contains are never used. The verification report lists the differences the engine is known to make:
+
+- Files under `sce_sys/` that the engine rewrites, such as `param.json`, are not content-verified.
+- An executable with the older SELF header comes out with the current 4-byte header. Every other byte must match.
+- `fakelib/libSceAmpr.sprx` and `fakelib/libScePlayGo.sprx` are left out by the engine.
+
+**Optional library helper.** Raw ELF executables need fake signing, which `fpkg-cli` cannot do. The optional helper, built on LibProsperoPkg, does it. To build it you need git and the .NET 10 SDK:
+
+```bash
+scripts/build-engine.sh        # Windows: scripts/build-engine.ps1
+```
+
+Then choose `engine/dist/ps5pkg-engine.dll` under **Settings → Library helper**. The compiled helper contains the upstream library's key material, so don't share it.
+
+---
+
+## Self-hosted web app (Docker and TrueNAS)
+
+The same interface runs in a browser, served by a single Rust binary. Running it on the machine that holds your games avoids slow and unreliable network-share reads.
+
+**docker-compose**
+
+```yaml
+services:
+  ps5pkg:
+    image: ghcr.io/dirazi83/ps5pkg:latest   # or: build: .
+    pull_policy: always
+    restart: unless-stopped
+    ports:
+      - "33303:33303"
+    environment:
+      PORT: "33303"
+      PS5PKG_DATA_DIR: /data
+    volumes:
+      - ps5pkg-data:/data            # settings, database, engine
+      - /mnt/tank/games:/games       # your dumps (writable: work folders and cleanup)
+volumes:
+  ps5pkg-data:
+```
+
+Open `http://<host>:33303`, then add games by their path inside the container, for example `/games/Some Game/PPSA00000-app`.
+
+**TrueNAS SCALE**
+
+Install it as a Custom App: Apps → Discover Apps → Custom App, then paste the YAML above. Change the games path to your dataset. If the image is private, add a registry login for `ghcr.io` under Apps → Configuration first. You can also build the image on the NAS from this repository (`docker build -t ps5pkg:latest .`) and set the app's image to `ps5pkg` with pull policy **Never**. [deploy/truenas/README.md](deploy/truenas/README.md) has the details.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8080` (image: `33303`) | HTTP port |
+| `PS5PKG_DATA_DIR` | `./data` (image: `/data`) | Settings, database, engine |
+| `PS5PKG_DIST` | `../dist` (image: `/app/dist`) | Built web interface |
+
+In the browser there are no native file dialogs. Type or paste paths as the server sees them.
+
+---
+
+## Settings and data
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Keep work inside each game folder | On | Use `<game>/_PS5PKG`. Off: one library folder (`~/PS5-Backport`) |
+| Parallel jobs | 1 | 1 to 4 |
+| New backup before every backport | Off | Off reuses the latest verified backup |
+| Packaging engine | fpkg-cli | Or the library helper |
+| fpkg-cli / Library helper | Empty | Your own copies. Empty means the downloaded engine is used |
+| Scan depth | 6 | How deep **Add game folder** looks |
+
+App data (database, settings and the downloaded engine) is kept here:
+- **macOS:** `~/Library/Application Support/local.ps5pkg.desktop`
+- **Windows:** `%APPDATA%\local.ps5pkg.desktop`
+- **Server:** `PS5PKG_DATA_DIR`
+
+For **portable mode**, put an empty file named `portable.txt` beside the program. Everything is then kept in a `data` folder next to it. `PS5PKG_DATA_DIR` also works on the desktop.
+
+---
+
+## Network shares
+
+PS5PKG works with dumps on SMB or NFS shares, with these safeguards:
+
+- **Short reads:** every hash checks that it read exactly as many bytes as the file has, and retries a short or failed read up to three times.
+- **Mismatches:** a file is reported as changed only after a second hash also disagrees. The error names the files.
+- **Engine temporary files:** the engine's temporary folder stays on the local disk.
+
+Large games over a share are still slow to back up. Running the web app on the NAS itself avoids the network entirely.
+
+---
+
+## Limits
+
+- **No decryption:** encrypted or compressed executables need a decrypted copy in `decrypted/<same path>`. A dump decrypted elsewhere is patched in place.
+- **No Sony software:** PS5PKG includes no Sony software, system libraries or keys. You supply any fakelib files.
+- **No guarantee a game runs:** a backport changes the SDK number. Many games also need library replacements or code fixes.
+- **No image formats:** `.exfat`, `.ffpfsc` and `.ffpkg` images are not read.
+- **No update or DLC packages:** only base-game packages are built.
+- **Verified is not tested:** a verified package proves the package holds your files. It does not prove a console will install or run it. Record console results in Package Manager.
+
+---
+
+## Build from source
+
+You need Rust (stable), Node 24 and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
 ```bash
 npm ci
 ```
 
 ```bash
-npx tauri build
+npx tauri build                      # desktop app
 ```
-
-The macOS app is written to `target/release/bundle/macos/PS5PKG.app`. For development, use `npx tauri dev`.
-
-To also build the installer image (`CI=true` keeps Finder windows from opening):
 
 ```bash
-CI=true npx tauri build --bundles app,dmg
+CI=true npx tauri build --bundles app,dmg   # macOS app and disk image
 ```
-
-The app is ad-hoc signed and not notarized, so another Mac will warn before opening a downloaded copy.
-
-## Windows
-
-Run the **windows** workflow in the repository's Actions tab, then download the `ps5pkg-windows-x64` artifact. It holds an installer (`PS5PKG_0.1.0_x64-setup.exe`) and the program on its own. Neither is signed, so Windows SmartScreen will warn. Artifacts expire after a while; run the workflow again for a new one. The first build downloads the packaging engine by itself, so the PC needs internet access once.
-
-## The packaging engine (fpkg-cli)
-
-This is the default packaging engine. On Windows and macOS the app downloads PSVIETHOA FPKG Builder 3.3.0 from its release page the first time a build needs it (about 220 MB, checked against the release's SHA-256) and keeps it in its data folder. You do not install or choose anything. The project does not include it. The rest of this section is for choosing your own copy in **Settings**, which takes priority.
-
-1. Download [PSVIETHOA FPKG Builder](https://github.com/thanhsondev/PSVIETHOA-FPKG-Builder/releases) for your system and unpack it, following its install notes. This project does not download or include it.
-2. On macOS, the release is not signed by an identified developer, so macOS stops the downloaded tool. Compare the download's SHA-256 with the one on the release page. If you then decide to trust it, remove the download mark from that folder yourself. This turns off macOS's download check for those files.
-
-   ```bash
-   xattr -dr com.apple.quarantine "/path/to/fpkg-cli-folder"
-   ```
-
-3. In **Settings**, choose the `fpkg-cli` file and save. The status panel should show a version.
-4. In **FPKG Builder**, check the engine and build.
-
-The app always runs it with `--no-sony-sdk --backend=builtin`, so it does not use the Sony tools that the download also contains. A package counts only after it is unpacked and compared with the staged files. The report lists these accepted differences:
-
-- Files under `sce_sys/` that the tool rewrites, such as `param.json`, are not content-verified.
-- An executable with the older SELF header comes out with the current 4-byte header. Every other byte must match.
-- The tool leaves `fakelib/libSceAmpr.sprx` and `fakelib/libScePlayGo.sprx` out of packages. A game that needs one of them will not have it.
-
-Its temporary folder goes on the local disk, because network shares cannot hold the links it creates. If your dump has raw ELF executables, the library helper is needed to fake-sign them first.
-
-## Build the library helper
-
-Optional. Only fake signing and the second packaging engine need it. Requires git and the .NET 10 SDK.
 
 ```bash
-scripts/build-engine.sh
+cargo build --release -p ps5pkg-server && npm run build   # web server and interface
 ```
-
-On Windows use `scripts/build-engine.ps1`. The result is `engine/dist/ps5pkg-engine.dll`. In the app, choose that file under **Settings → Library helper**. Development builds find it by themselves. The compiled helper contains the upstream library's key material, so keep it to yourself.
-
-## Use
-
-1. Press **Add game folder**, or drop folders on the window. Any folder with `eboot.bin` or `sce_sys/param.json` is found. This is a quick scan that reads only the metadata and the `eboot.bin` header, so about 100 games on a network share take seconds. Sizes and the full module list show as not measured until you press **Rescan** on a game, which lists every file and is slow on a network share.
-2. In **Backport**, pick the target SDK, read the plan and press **Start backport**. A backup is made and verified first.
-3. In **Modifications**, see every changed file with sizes, hashes, time and the operation that changed it. Compare or restore files, or copy a folder of changes over the working copy.
-4. In **Restore Manager**, restore everything, selected files or an earlier snapshot. A preview comes first, and the state being replaced is saved.
-5. In **FPKG Builder**, check the preflight list, then build.
-
-For several games at once, tick them in **Game Library**, pick the target SDK and press **Backport + Build FPKG**. Each game gets one queued job that backs up, backports and builds. A game already at the target is built without a backport. If a game's backport fails, nothing is built for it and the other games carry on. The job uses the default engine and output folder, and it fails rather than replace an existing package.
-
-Each game's backups, working copy and packages are kept in `_PS5PKG/` inside the game folder. Scans, backups and packages leave that folder out. It grows to several times the game's size, and copying the game folder to a console copies it too. You can switch to one library folder (`PS5-Backport/` in your home folder) in Settings.
-
-## Delete everything but the package
-
-After a verified build, **Delete all but PKG…** appears on the game in **Game Library** and in **Package Manager**. It permanently deletes the original game dump, the backups, the working copy and the snapshots. It keeps every `.pkg` file, moves the verified one to the top of the game folder, and removes the game from the library. A confirmation lists what goes and what stays. Nothing is deleted if the package checksum no longer matches, another game folder lies inside, or jobs for the game are waiting. Install the package on your console first: after this you would need to dump the game again.
-
-For portable mode, put a file named `portable.txt` beside the executable. Settings are then kept in a `data/` folder there.
-
-## Tests
 
 ```bash
 cargo test --workspace
 ```
 
-To include the helper tests, set `PS5PKG_ENGINE` to the built DLL. One round-trip test is ignored until a library version can read its own packages.
+For development, use `npx tauri dev`.
 
-## Documents
+GitHub Actions workflows (run them from the Actions tab):
 
-[docs/](docs/) holds the repository analysis, architecture, feature mapping, backport and packaging workflows, dependencies and licences, and the roadmap.
+| Workflow | Output |
+|---|---|
+| `windows` | Windows installer and portable `.exe` |
+| `docker` | Linux x64 container image on `ghcr.io` |
+| `build` | Linux and macOS Intel builds (not yet run) |
+
+Layout:
+
+```
+crates/core     all logic: scan, backup, workspace, backport, package, cleanup, queue
+crates/server   web server (HTTP + server-sent events) for the browser build
+src-tauri       desktop shell (thin commands over crates/core)
+src             React + TypeScript + Tailwind interface, shared by both
+engine          optional LibProsperoPkg helper (GPL-3.0-or-later)
+deploy/truenas  TrueNAS notes
+docs            architecture, workflows, dependencies and licences
+```
+
+---
+
+## Project status
+
+| Area | State |
+|---|---|
+| Library, backup, working copy, modifications, restore, queue, logs | Done. Automated tests with made-up files |
+| Backport | Tested on made-up files |
+| Packaging with fpkg-cli | Full-size builds verified on macOS. The owner reports packages installing and running on PS5 firmware 13.60 |
+| Convert to PKG | Tested with made-up files |
+| macOS (Apple silicon) | Built and used |
+| Windows x64 | Built on GitHub, tests pass. Not yet tested on a Windows PC |
+| Web app on TrueNAS SCALE | Running |
+| Linux desktop, macOS Intel | Not built |
+| LibProsperoPkg packaging engine | Builds packages it cannot read back, so they fail verification. Off by default |
+
+---
+
+## Credits
+
+PS5PKG builds on the work of others:
+
+- **[PSVIETHOA FPKG Builder](https://github.com/thanhsondev/PSVIETHOA-FPKG-Builder)** by thanhsondev. Its `fpkg-cli` is the packaging engine. PS5PKG downloads it from that project's own releases and does not redistribute it. That project has no licence file, so its terms are its author's.
+- **[LibProsperoPKG](https://github.com/SvenGDK/LibProsperoPKG)** by SvenGDK. The optional library helper in `engine/` links it, for fake signing and the second packaging engine. GPL-3.0.
+- **[ps5-ultrapack](https://github.com/knutwurst/ps5-ultrapack)** by knutwurst. Its handling of SELF segment flags informed how PS5PKG decides whether an executable can be modified. GPL-3.0.
+- **[Tauri](https://tauri.app)**, **[React](https://react.dev)**, **[Vite](https://vitejs.dev)**, **[Tailwind CSS](https://tailwindcss.com)**, **[Axum](https://github.com/tokio-rs/axum)**, **[rusqlite](https://github.com/rusqlite/rusqlite)** and the other open-source crates and packages listed in [docs/DEPENDENCIES_AND_LICENSES.md](docs/DEPENDENCIES_AND_LICENSES.md).
+
+PlayStation and PS5 are trademarks of Sony Interactive Entertainment. PS5PKG is not affiliated with or endorsed by Sony.
+
+---
 
 ## Licence
 
-`engine/` is GPL-3.0-or-later because it links LibProsperoPKG. No licence has been chosen for the rest yet.
+`engine/` is GPL-3.0-or-later because it links LibProsperoPKG. No licence has been chosen for the rest of the repository yet. See [docs/DEPENDENCIES_AND_LICENSES.md](docs/DEPENDENCIES_AND_LICENSES.md).
