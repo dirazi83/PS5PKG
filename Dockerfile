@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---------- 1. Rust server ----------
-FROM rust:1.100-slim AS rust-builder
+FROM rust:1-slim-trixie AS rust-builder
 WORKDIR /build
 COPY . .
 RUN cargo build --release -p ps5pkg-server

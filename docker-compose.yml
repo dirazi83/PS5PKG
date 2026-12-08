@@ -1,6 +1,7 @@
 services:
   ps5pkg:
-    build: .
+    image: ghcr.io/dirazi83/ps5pkg:latest
+    # Or build it yourself on the host: replace the line above with `build: .`
     container_name: ps5pkg
     restart: unless-stopped
     ports:
@@ -11,14 +12,13 @@ services:
     volumes:
       # Settings, database, and job history live here.
       - ps5pkg-data:/data
-      # Mount your game dumps. Read-only is recommended: the app only reads the
-      # source; backups/working copies go under PS5PKG_DATA_DIR (or in-game).
-      # Add them in the UI using the container path, e.g.
-      #   /games/007 First Light/PPSA11386-app0
-      - /mnt/tank/games:/games:ro
-      # Optional: a Linux build of the fpkg-cli packaging engine. Without this,
-      # backup + backport work but the FPKG build step has no engine.
-      # - /mnt/tank/engines/fpkg-cli:/engine:ro
+      # Your game dumps. Writable, because packages, backups and working copies
+      # go in each game's _PS5PKG folder and "Delete all but PKG" removes dumps.
+      # Game files themselves are only read. Add games in the UI by container
+      # path, e.g. /games/007 First Light/PPSA11386-app0
+      - /mnt/tank/games:/games
+      # The fpkg-cli packaging engine downloads itself into /data on the first
+      # build (Linux x64 build of PSVIETHOA FPKG Builder 3.3.0, SHA-256 checked).
 
 volumes:
   ps5pkg-data:
