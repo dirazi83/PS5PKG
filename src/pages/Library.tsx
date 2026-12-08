@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type Game } from '../api'
-import { Badge, Button, bytes, CleanupButton, confirmAction, Empty, GameIcon, OneClickButton, useAction, useQueue, useShell } from '../ui'
+import { Badge, Button, bytes, CleanupButton, confirmAction, ConvertButton, Empty, GameIcon, OneClickButton, useAction, useQueue, useShell } from '../ui'
 
 const FILTERS: Record<string, (g: Game) => boolean> = {
   'All games': () => true,
@@ -73,6 +73,7 @@ export default function Library() {
       {chosen.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-accent bg-panel px-3 py-2">
           <span>{chosen.length} selected</span>
+          <ConvertButton gameIds={chosen} go={() => go('queue')} />
           <Button onClick={() => queue(chosen, { kind: 'backup' })}>Back up</Button>
           <select aria-label="Target SDK for selected games" value={target} onChange={(e) => setTarget(Number(e.target.value))}>
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>SDK {n}</option>)}
@@ -135,6 +136,7 @@ export default function Library() {
               <div className="truncate text-xs text-muted" title={game.info.path}>{game.info.path}</div>
               <StatusBadges game={game} />
               <div className="flex flex-wrap gap-2">
+                <ConvertButton gameIds={[game.id]} go={() => go('queue')} />
                 <OneClickButton gameId={game.id} go={() => go('queue')} />
                 <CleanupButton gameId={game.id} ready={game.status.package === 'verified'} />
               </div>

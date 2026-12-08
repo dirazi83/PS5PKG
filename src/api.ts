@@ -1,5 +1,5 @@
 // Types mirror the Rust structures in crates/core.
-import { invoke } from '@tauri-apps/api/core'
+import { invoke } from './platform'
 
 export type EngineKind = 'library' | 'fpkg_cli'
 
@@ -188,7 +188,7 @@ export interface Preview {
 }
 
 export interface BuildOptions {
-  source: 'working' | 'original'
+  source: 'working' | 'original' | 'dump'
   output_dir: string | null
   file_name: string | null
   passcode: string

@@ -1,0 +1,24 @@
+services:
+  ps5pkg:
+    build: .
+    container_name: ps5pkg
+    restart: unless-stopped
+    ports:
+      - "33303:33303"
+    environment:
+      PORT: "33303"
+      PS5PKG_DATA_DIR: /data
+    volumes:
+      # Settings, database, and job history live here.
+      - ps5pkg-data:/data
+      # Mount your game dumps. Read-only is recommended: the app only reads the
+      # source; backups/working copies go under PS5PKG_DATA_DIR (or in-game).
+      # Add them in the UI using the container path, e.g.
+      #   /games/007 First Light/PPSA11386-app0
+      - /mnt/tank/games:/games:ro
+      # Optional: a Linux build of the fpkg-cli packaging engine. Without this,
+      # backup + backport work but the FPKG build step has no engine.
+      # - /mnt/tank/engines/fpkg-cli:/engine:ro
+
+volumes:
+  ps5pkg-data:

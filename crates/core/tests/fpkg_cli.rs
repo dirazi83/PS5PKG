@@ -299,6 +299,18 @@ fn bulk_job_backports_then_builds_and_stops_when_the_backport_cannot_run() {
 
 #[test]
 fn cleanup_after_a_build_leaves_only_the_package() {
+    cleanup_after(Spec::BackportAndBuild { target_sdk: 4 });
+}
+
+/// "Convert to PKG": no backup is made, and the package still unlocks cleanup.
+#[test]
+fn converting_the_dump_as_it_is_needs_no_backup() {
+    let options = package::Options { source: package::Source::Dump, ..Default::default() };
+    cleanup_after(Spec::Build { options });
+}
+
+fn cleanup_after(build: Spec) {
+    let converts = matches!(build, Spec::Build { .. });
     let s = setup(false);
     stand_in(&s.root, "");
     let app = App::open(&s.root.join("appdata"), Arc::new(|_, _| {})).unwrap();
@@ -321,7 +333,9 @@ fn cleanup_after_a_build_leaves_only_the_package() {
     // Without a verified package nothing is deleted.
     let early = run(Spec::Cleanup);
     assert!(early.error.unwrap().contains("no verified package"));
-    assert_eq!(run(Spec::BackportAndBuild { target_sdk: 4 }).status, "completed");
+    let built = run(build);
+    assert_eq!(built.status, "completed", "{:?}", built.error);
+    assert_eq!(s.source.join("_PS5PKG/Original").exists(), !converts);
     let package = app.db.packages().unwrap().remove(0);
 
     // A package that changed since the build stops the cleanup.

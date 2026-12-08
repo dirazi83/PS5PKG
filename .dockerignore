@@ -1,0 +1,12 @@
+.git
+.github
+**/target
+node_modules
+dist
+engine
+docs
+*.md
+*.db
+*.db-wal
+*.db-shm
+.DS_Store

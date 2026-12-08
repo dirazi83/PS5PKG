@@ -1,4 +1,4 @@
-import { open } from '@tauri-apps/plugin-dialog'
+import { open } from '../platform'
 import { useEffect, useState } from 'react'
 import { api, ENGINE_NAMES, type EngineKind, type Settings as Values } from '../api'
 import { Button, confirmAction, Facts, Loading, Notice, Panel, pickFolder, reveal, useAction, useLoad } from '../ui'

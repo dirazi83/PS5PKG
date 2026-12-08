@@ -1,6 +1,5 @@
 // Shared components, hooks and formatting.
-import { ask, open } from '@tauri-apps/plugin-dialog'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { ask, open, revealItemInDir } from './platform'
 import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { api, type Game, type Spec } from './api'
 
@@ -81,6 +80,22 @@ export function OneClickButton({ gameId, go }: { gameId: number; go?: () => void
       }}
     >
       Backup + Backport + Build
+    </Button>
+  )
+}
+
+/** Builds a package from the dump as it is, for consoles that need no backport. */
+export function ConvertButton({ gameIds, go }: { gameIds: number[]; go?: () => void }) {
+  const queue = useQueue()
+  return (
+    <Button
+      title="Builds a verified FPKG straight from the game folder. No backup, no backport; the game files are only read."
+      onClick={async () => {
+        await queue(gameIds, { kind: 'build', options: { source: 'dump', output_dir: null, file_name: null, passcode: '', overwrite: false } })
+        go?.()
+      }}
+    >
+      Convert to PKG
     </Button>
   )
 }

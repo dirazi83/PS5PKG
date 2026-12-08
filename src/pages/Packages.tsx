@@ -1,4 +1,4 @@
-import { save } from '@tauri-apps/plugin-dialog'
+import { save } from '../platform'
 import { useState } from 'react'
 import { api, type Package } from '../api'
 import { Badge, Button, bytes, CleanupButton, Empty, Facts, Loading, Panel, reveal, useAction, useLoad, useQueue, useShell, when } from '../ui'

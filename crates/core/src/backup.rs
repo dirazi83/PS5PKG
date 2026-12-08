@@ -309,7 +309,10 @@ pub fn create_in(place: &Place, source: &Path, ctx: &Ctx) -> Result<(GameDirs, M
         let sha256 = fsutil::sha256_file(&from, ctx)?;
         let already = to.is_file() && fs::metadata(&to)?.len() == file.size && fsutil::sha256_file(&to, ctx)? == sha256;
         if !already {
-            fsutil::atomic_copy(&from, &to)?;
+            // The copy is only trusted once it re-reads to the same hash as the source,
+            // so a truncated or dropped network read is caught and repeated now instead
+            // of surfacing hours later as a failed verification.
+            fsutil::copy_verified(&from, &to, &sha256, ctx)?;
         }
         manifest_files.push(ManifestFile { path: file.path.clone(), size: file.size, sha256 });
         done += file.size;
@@ -348,10 +351,11 @@ pub fn create_in(place: &Place, source: &Path, ctx: &Ctx) -> Result<(GameDirs, M
     let report = check(&files, &manifest, ctx, tree.total)?;
     if !report.ok {
         bail!(
-            "backup verification failed: {} missing, {} changed, {} unexpected",
+            "backup verification failed: {} missing, {} changed, {} unexpected{}",
             report.missing.len(),
             report.changed.len(),
-            report.extra.len()
+            report.extra.len(),
+            named(&report)
         );
     }
     manifest.verified = true;
@@ -386,8 +390,11 @@ fn check(files: &Path, manifest: &Manifest, ctx: &Ctx, already_done: u64) -> Res
         match present.get(expected.path.as_str()) {
             None => report.missing.push(expected.path.clone()),
             Some(&size) => {
+                let path = fsutil::safe_join(files, &expected.path)?;
+                // A second look rules out a one-off bad read from a network share.
                 if size != expected.size
-                    || fsutil::sha256_file(&fsutil::safe_join(files, &expected.path)?, ctx)? != expected.sha256
+                    || (fsutil::sha256_file(&path, ctx)? != expected.sha256
+                        && fsutil::sha256_file(&path, ctx)? != expected.sha256)
                 {
                     report.changed.push(expected.path.clone());
                 }
@@ -412,16 +419,40 @@ pub fn verify(dirs: &GameDirs, id: &str, ctx: &Ctx) -> Result<VerifyReport> {
     Ok(report)
 }
 
+/// ": changed a/b.bin, missing ..." for the first few offending files.
+fn named(report: &VerifyReport) -> String {
+    let list = |label: &str, paths: &[String]| {
+        (!paths.is_empty()).then(|| {
+            format!(
+                "{label} {}{}",
+                paths.iter().take(3).cloned().collect::<Vec<_>>().join(", "),
+                if paths.len() > 3 { ", …" } else { "" }
+            )
+        })
+    };
+    let parts: Vec<String> =
+        [list("changed", &report.changed), list("missing", &report.missing), list("unexpected", &report.extra)]
+            .into_iter()
+            .flatten()
+            .collect();
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", parts.join("; "))
+    }
+}
+
 /// Verifies and returns the manifest, failing if anything is wrong.
 pub fn require_verified(dirs: &GameDirs, id: &str, ctx: &Ctx) -> Result<Manifest> {
     ctx.log(format!("Verifying backup {id}"));
     let report = verify(dirs, id, ctx)?;
     if !report.ok {
         bail!(
-            "backup {id} failed verification: {} missing, {} changed, {} unexpected. Make a new backup.",
+            "backup {id} failed verification: {} missing, {} changed, {} unexpected{}. Make a new backup.",
             report.missing.len(),
             report.changed.len(),
-            report.extra.len()
+            report.extra.len(),
+            named(&report)
         );
     }
     load(dirs, id)

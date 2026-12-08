@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use walkdir::WalkDir;
 
 /// A progress or log message from a long operation.
@@ -169,16 +169,74 @@ pub fn resolve(path: &Path) -> PathBuf {
 }
 
 pub fn sha256_file(path: &Path, ctx: &Ctx) -> Result<String> {
+    // Network shares sometimes end a read early or drop one. A hash is trusted only when
+    // exactly as many bytes were read as the file has, and a bad read is repeated.
+    let mut last = String::new();
+    for attempt in 1..=3 {
+        match hash_once(path, ctx) {
+            Ok(hash) => return Ok(hash),
+            Err(error) => {
+                // Cancellation wins over another attempt, and permanent errors are not retried.
+                ctx.check()?;
+                if !transient(&error) {
+                    return Err(error);
+                }
+                tracing::warn!("hashing {} failed on attempt {attempt}: {error:#}", path.display());
+                last = format!("{error:#}");
+                sleep_cancellable(Duration::from_secs(2 * attempt), ctx)?;
+            }
+        }
+    }
+    bail!("{last} (three attempts)")
+}
+
+/// Whether a hashing failure is worth repeating. Opening the file wrong will not fix
+/// itself, so clearly permanent I/O errors are returned immediately; everything else
+/// (a short read, a dropped connection, `Other`) may succeed on a retry.
+fn transient(error: &anyhow::Error) -> bool {
+    for cause in error.chain() {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            use std::io::ErrorKind::*;
+            return !matches!(
+                io.kind(),
+                NotFound | PermissionDenied | AlreadyExists | IsADirectory | NotADirectory | InvalidInput
+            );
+        }
+    }
+    true
+}
+
+/// Sleeps while still honouring cancellation, so a paused job stops promptly.
+fn sleep_cancellable(duration: Duration, ctx: &Ctx) -> Result<()> {
+    let deadline = Instant::now() + duration;
+    while Instant::now() < deadline {
+        ctx.check()?;
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+fn hash_once(path: &Path, ctx: &Ctx) -> Result<String> {
     let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let expected = file.metadata()?.len();
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
+    let mut total = 0u64;
     loop {
         ctx.check()?;
-        let n = file.read(&mut buffer).with_context(|| format!("reading {}", path.display()))?;
+        let n = match file.read(&mut buffer) {
+            Ok(n) => n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
+        };
         if n == 0 {
             break;
         }
+        total += n as u64;
         hasher.update(&buffer[..n]);
+    }
+    if total != expected {
+        bail!("read {total} of {expected} bytes of {}", path.display());
     }
     Ok(hex(&hasher.finalize()))
 }
@@ -262,6 +320,45 @@ pub fn atomic_copy(source: &Path, dest: &Path) -> Result<()> {
     })
 }
 
+/// Copies `source` to `dest` and trusts the result only after re-reading it and seeing
+/// `expected`. A network share can end a copy early or drop bytes without raising an
+/// error, so a copy that does not match the source is repeated.
+pub fn copy_verified(source: &Path, dest: &Path, expected: &str, ctx: &Ctx) -> Result<()> {
+    let mut last = String::new();
+    for attempt in 1..=3 {
+        ctx.check()?;
+        let copied = match atomic_copy(source, dest) {
+            Ok(()) => true,
+            Err(error) => {
+                if !transient(&error) {
+                    return Err(error);
+                }
+                last = format!("{error:#}");
+                tracing::warn!("copying {} failed on attempt {attempt}: {error:#}", source.display());
+                false
+            }
+        };
+        if copied {
+            match sha256_file(dest, ctx) {
+                Ok(hash) if hash == expected => return Ok(()),
+                Ok(hash) => {
+                    last = format!("hash {hash}, expected {expected}");
+                    tracing::warn!("copy of {} did not match on attempt {attempt}: {last}", dest.display());
+                }
+                Err(error) => {
+                    if !transient(&error) {
+                        return Err(error);
+                    }
+                    last = format!("{error:#}");
+                    tracing::warn!("hashing {} after copy failed on attempt {attempt}: {error:#}", dest.display());
+                }
+            }
+        }
+        sleep_cancellable(Duration::from_secs(2 * attempt), ctx)?;
+    }
+    bail!("{} (three attempts)", last)
+}
+
 pub fn atomic_write(dest: &Path, data: &[u8]) -> Result<()> {
     replace_with(dest, |temp| {
         let mut file = File::create_new(temp)?;
@@ -336,5 +433,36 @@ mod tests {
         assert_eq!(plain_windows_path(r"\\?\UNC\nas\games\A"), r"\\nas\games\A");
         assert_eq!(plain_windows_path(r"\\?\Volume{1}\A"), r"\\?\Volume{1}\A");
         assert_eq!(plain_windows_path("/home/a"), "/home/a");
+    }
+
+    #[test]
+    fn only_transient_errors_are_retried() {
+        let io = |kind| anyhow::Error::new(std::io::Error::from(kind));
+        // Permanent failures must not be repeated.
+        assert!(!transient(&io(std::io::ErrorKind::NotFound)));
+        assert!(!transient(&io(std::io::ErrorKind::PermissionDenied)));
+        assert!(!transient(&io(std::io::ErrorKind::AlreadyExists)));
+        assert!(!transient(&io(std::io::ErrorKind::IsADirectory)));
+        assert!(!transient(&io(std::io::ErrorKind::NotADirectory)));
+        assert!(!transient(&io(std::io::ErrorKind::InvalidInput)));
+        // Flaky-share failures should be.
+        assert!(transient(&io(std::io::ErrorKind::UnexpectedEof)));
+        assert!(transient(&io(std::io::ErrorKind::ConnectionReset)));
+        assert!(transient(&io(std::io::ErrorKind::Other)));
+        // A short read bails with a plain message (no I/O error), which is retryable.
+        assert!(transient(&anyhow::anyhow!("read 3 of 10 bytes of x")));
+    }
+
+    #[test]
+    fn copy_verified_writes_a_matching_copy() {
+        let dir = std::env::temp_dir().join(format!("ps5pkg-copy-verified-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.bin");
+        let dst = dir.join("dst.bin");
+        fs::write(&src, b"hello world").unwrap();
+        let hash = sha256_file(&src, &Ctx::silent()).unwrap();
+        copy_verified(&src, &dst, &hash, &Ctx::silent()).unwrap();
+        assert_eq!(sha256_file(&dst, &Ctx::silent()).unwrap(), hash);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

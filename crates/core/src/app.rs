@@ -453,9 +453,10 @@ impl App {
             .into_iter()
             .filter(|p| p.game_id == game.id && p.exists && p.report["status"] == "verified")
             .filter(|p| {
-                p.report["backup_id"]
-                    .as_str()
-                    .is_some_and(|id| backup::load(&dirs, id).is_ok_and(|m| m.source_path == game.info.path))
+                p.report["source_path"].as_str() == Some(game.info.path.as_str())
+                    || p.report["backup_id"]
+                        .as_str()
+                        .is_some_and(|id| backup::load(&dirs, id).is_ok_and(|m| m.source_path == game.info.path))
             })
             .collect())
     }
@@ -682,11 +683,16 @@ impl App {
         let settings = self.settings();
         let place = self.place();
         let source = PathBuf::from(&game.info.path);
-        // Operations on the working copy must match the folder it was made from.
+        // Operations on the working copy must match the game it was made from.
         let open = || -> Result<workspace::Workspace> {
             let ws = workspace::open(dirs)?;
             let manifest = backup::load(dirs, &ws.state.backup_id)?;
-            if Path::new(&manifest.source_path) != source {
+            let same_folder = Path::new(&manifest.source_path) == source;
+            // A folder moved or remounted elsewhere is still the same game when
+            // the title id matches; the absolute path alone would refuse it.
+            let same_game =
+                !manifest.title_id.is_empty() && game.info.title_id.as_deref() == Some(manifest.title_id.as_str());
+            if !same_folder && !same_game {
                 bail!(
                     "the working copy for {} was made from {}, not {}; reset it from a backup of this folder first",
                     dirs.key,

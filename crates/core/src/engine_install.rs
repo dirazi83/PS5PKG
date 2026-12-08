@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 const VERSION: &str = "3.3.0";
 
-/// Release file name and SHA-256 for this system, if the release has one as a zip.
+/// Release file name and SHA-256 for this system, if the release has one.
 fn asset() -> Option<(&'static str, &'static str)> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => Some((
@@ -25,6 +25,14 @@ fn asset() -> Option<(&'static str, &'static str)> {
         ("macos", "x86_64") => Some((
             "PSVIETHOA-FPKG-Builder-3.3.0-macOS-Intel.zip",
             "dbf6009cdb40122cf640d86b88289fbab2fd183e83a128bcf890cec9d265175b",
+        )),
+        ("linux", "x86_64") => Some((
+            "PSVIETHOA-FPKG-Builder-3.3.0-Linux-x64.tar.gz",
+            "94a9408577632db21aed4bab15cd650df416a56cceb1b7c992d54bd75024fd7a",
+        )),
+        ("linux", "aarch64") => Some((
+            "PSVIETHOA-FPKG-Builder-3.3.0-Linux-arm64.tar.gz",
+            "4bc91e8d85cca192d4ea44d34d26721362a0e3075307c74f8e46cf63565da69c",
         )),
         _ => None,
     }
@@ -89,24 +97,46 @@ pub fn install(data: &Path, ctx: &Ctx) -> Result<PathBuf> {
     }
 
     let staging = work.join("unpacked");
-    let mut archive = zip::ZipArchive::new(File::open(&zip_path)?)?;
-    for i in 0..archive.len() {
-        ctx.check()?;
-        let mut entry = archive.by_index(i)?;
-        let Some(relative) = entry.enclosed_name() else { continue };
-        let out = staging.join(relative);
-        if entry.is_dir() {
-            fs::create_dir_all(&out)?;
-            continue;
+    if name.ends_with(".zip") {
+        let mut archive = zip::ZipArchive::new(File::open(&zip_path)?)?;
+        for i in 0..archive.len() {
+            ctx.check()?;
+            let mut entry = archive.by_index(i)?;
+            let Some(relative) = entry.enclosed_name() else { continue };
+            let out = staging.join(relative);
+            if entry.is_dir() {
+                fs::create_dir_all(&out)?;
+                continue;
+            }
+            if let Some(parent) = out.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            std::io::copy(&mut entry, &mut File::create(&out)?)?;
+            #[cfg(unix)]
+            if let Some(mode) = entry.unix_mode() {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&out, fs::Permissions::from_mode(mode))?;
+            }
         }
-        if let Some(parent) = out.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        std::io::copy(&mut entry, &mut File::create(&out)?)?;
-        #[cfg(unix)]
-        if let Some(mode) = entry.unix_mode() {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&out, fs::Permissions::from_mode(mode))?;
+    } else {
+        // The Linux builds ship as a .tar.gz.
+        fs::create_dir_all(&staging)?;
+        let gz = flate2::read::GzDecoder::new(File::open(&zip_path)?);
+        let mut archive = tar::Archive::new(gz);
+        for entry in archive.entries()? {
+            ctx.check()?;
+            let mut entry = entry?;
+            let Ok(relative) = entry.path() else { continue };
+            // Refuse anything that would escape the staging folder.
+            if relative.components().any(|c| {
+                matches!(
+                    c,
+                    std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)
+                )
+            }) {
+                continue;
+            }
+            entry.unpack_in(&staging)?;
         }
     }
     let _ = fs::remove_file(&zip_path);

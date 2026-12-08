@@ -1,6 +1,5 @@
-import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { open } from '@tauri-apps/plugin-dialog'
+import { isTauri, listen, open } from './platform'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type Game } from './api'
 import Backport from './pages/Backport'
@@ -89,16 +88,18 @@ export default function App() {
   }, [tick, notify])
 
   useEffect(() => {
-    const stops = [
+    const stops: Promise<() => void>[] = [
       listen('queue-changed', refresh),
       listen<{ done: number; total: number }>('scan-progress', ({ payload }) => setScan(payload)),
       listen<{ job_id: number; done: number; total: number; current: string }>('progress', ({ payload }) =>
         setProgress((all) => ({ ...all, [payload.job_id]: payload })),
       ),
-      getCurrentWebview().onDragDropEvent(({ payload }) => {
-        if (payload.type === 'drop') add(payload.paths)
-      }),
     ]
+    if (isTauri) {
+      stops.push(getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (payload.type === 'drop') add(payload.paths)
+      }))
+    }
     return () => stops.forEach((stop) => stop.then((off) => off()))
   }, [add, refresh])
 

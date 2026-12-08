@@ -1,5 +1,4 @@
-import { listen } from '@tauri-apps/api/event'
-import { save } from '@tauri-apps/plugin-dialog'
+import { listen, save } from '../platform'
 import { useEffect, useState } from 'react'
 import { api, type LogEntry } from '../api'
 import { Badge, Button, Empty, Loading, Panel, useAction, useShell, when, words } from '../ui'

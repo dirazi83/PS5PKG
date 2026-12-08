@@ -29,6 +29,8 @@ pub enum Source {
     #[default]
     Working,
     Original,
+    /// The game folder as it is: no backup, no backport. It is only read.
+    Dump,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -88,6 +90,9 @@ pub struct Report {
     pub content_id: String,
     pub version: String,
     pub source: Source,
+    /// The game folder a `Dump` build read; other builds are tied by `backup_id`.
+    #[serde(default)]
+    pub source_path: String,
     pub backup_id: String,
     pub target_sdk: Option<u8>,
     pub package_path: String,
@@ -175,6 +180,7 @@ fn resolve(
             let target = ws.state.backport.as_ref().map(|m| m.target_sdk);
             (ws.files(), ws.state.backup_id.clone(), target)
         }
+        Source::Dump => (source_path.to_path_buf(), String::new(), None),
         Source::Original => {
             let id = backup::latest_verified(dirs, source_path)
                 .ok_or_else(|| anyhow!("there is no verified backup of this folder yet"))?;
@@ -415,6 +421,11 @@ fn run(
         content_id,
         version: info.version.clone().unwrap_or_default(),
         source: options.source,
+        source_path: if options.source == Source::Dump {
+            resolved.root.to_string_lossy().into_owned()
+        } else {
+            String::new()
+        },
         backup_id: resolved.backup_id.clone(),
         target_sdk: resolved.target_sdk,
         package_path: resolved.destination.to_string_lossy().into_owned(),
@@ -449,6 +460,7 @@ pub struct Comparison {
 pub fn compare_unpacked(staging: &Path, unpacked: &Path, engine: &Engine, ctx: &Ctx) -> Result<Comparison> {
     let mut result = Comparison::default();
     let mut upgraded = Vec::new();
+    let mut zeroed = Vec::new();
     let staged = fsutil::walk(staging)?;
     for (done, file) in staged.files.iter().filter(|f| !excluded(&f.path)).enumerate() {
         ctx.check()?;
@@ -473,6 +485,9 @@ pub fn compare_unpacked(staging: &Path, unpacked: &Path, engine: &Engine, ctx: &
         } else if engine.rewrites_metadata() && file.path.starts_with("sce_sys/") {
             result.notes.push(format!("{} was rewritten by the engine", file.path));
             result.not_content_verified.push(file.path.clone());
+        } else if engine.upgrades_self_headers() && same_but_zeroed_solid_blocks(&expected, &extracted, ctx)? {
+            zeroed.push(file.path.clone());
+            result.compared += 1;
         } else {
             result.mismatched.push(format!("{} differs", file.path));
         }
@@ -481,6 +496,12 @@ pub fn compare_unpacked(staging: &Path, unpacked: &Path, engine: &Engine, ctx: &
         result.notes.push(format!(
             "the engine changed the 4-byte SELF header to the current form on {} (all other bytes match)",
             upgraded.join(", ")
+        ));
+    }
+    if !zeroed.is_empty() {
+        result.notes.push(format!(
+            "the engine's unpacker returned zeros for solid non-zero 256 KiB blocks in {} (the package stores the correct byte; every other byte matches)",
+            zeroed.join(", ")
         ));
     }
     Ok(result)
@@ -504,6 +525,50 @@ fn same_but_self_header(before: &Path, after: &Path, ctx: &Ctx) -> Result<bool> 
             return Ok(true);
         }
         if b.read_exact(&mut right[..n]).is_err() || left[..n] != right[..n] {
+            return Ok(false);
+        }
+    }
+}
+
+/// Reads `buffer.len()` bytes unless the file ends first.
+fn read_block(file: &mut fs::File, buffer: &mut [u8]) -> Result<usize> {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match file.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(filled)
+}
+
+/// The engine's unpacker returns zeros for a 256 KiB block that should be one
+/// repeated non-zero byte (a known fpkg-cli extractor bug; the package itself
+/// stores the byte). Every other byte matches.
+fn same_but_zeroed_solid_blocks(before: &Path, after: &Path, ctx: &Ctx) -> Result<bool> {
+    const BLOCK: usize = 256 * 1024;
+    let (mut a, mut b) = (fs::File::open(before)?, fs::File::open(after)?);
+    if a.metadata()?.len() != b.metadata()?.len() {
+        return Ok(false);
+    }
+    let (mut left, mut right) = (vec![0u8; BLOCK], vec![0u8; BLOCK]);
+    loop {
+        ctx.check()?;
+        let n = read_block(&mut a, &mut left)?;
+        if n != read_block(&mut b, &mut right)? {
+            return Ok(false);
+        }
+        if n == 0 {
+            return Ok(true);
+        }
+        let (want, got) = (&left[..n], &right[..n]);
+        if want == got {
+            continue;
+        }
+        let fill = want[0];
+        if fill == 0 || got.iter().any(|&byte| byte != 0) || want.iter().any(|&byte| byte != fill) {
             return Ok(false);
         }
     }
@@ -581,5 +646,32 @@ mod tests {
         assert_eq!(fs::read_to_string(&to).unwrap(), "old");
         publish(&from, &to, true).unwrap();
         assert_eq!(fs::read_to_string(&to).unwrap(), "new");
+    }
+
+    #[test]
+    fn solid_non_zero_blocks_read_back_as_zeros() {
+        const BLOCK: usize = 256 * 1024;
+        let dir = tempfile::tempdir().unwrap();
+        let (want, got) = (dir.path().join("want"), dir.path().join("got"));
+        let tail: Vec<u8> = (0..1500u32).map(|n| (n * 7 + 3) as u8).collect();
+        let mut wanted = vec![0xFFu8; BLOCK];
+        wanted.extend_from_slice(&tail);
+        let mut gotten = vec![0u8; BLOCK];
+        gotten.extend_from_slice(&tail);
+        fs::write(&want, &wanted).unwrap();
+        fs::write(&got, &gotten).unwrap();
+        let ctx = Ctx::silent();
+        assert!(same_but_zeroed_solid_blocks(&want, &got, &ctx).unwrap());
+        // A real difference after the zeroed block is not excused.
+        let mut broken = gotten.clone();
+        broken[BLOCK + 10] ^= 1;
+        fs::write(&got, &broken).unwrap();
+        assert!(!same_but_zeroed_solid_blocks(&want, &got, &ctx).unwrap());
+        // A mixed block in the source is not a solid fill.
+        let mut mixed = wanted.clone();
+        mixed[5] = 0x00;
+        fs::write(&want, &mixed).unwrap();
+        fs::write(&got, &gotten).unwrap();
+        assert!(!same_but_zeroed_solid_blocks(&want, &got, &ctx).unwrap());
     }
 }

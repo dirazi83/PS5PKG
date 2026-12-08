@@ -55,6 +55,9 @@ function Form({ game }: { game: Game }) {
             <label className="flex items-center gap-2">
               <input type="radio" name="source" checked={options.source === 'original'} onChange={() => set({ source: 'original' })} /> Original (from verified backup)
             </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="source" checked={options.source === 'dump'} onChange={() => set({ source: 'dump' })} /> Game folder as it is (no backup, no backport)
+            </label>
           </fieldset>
           <div className="flex flex-wrap items-center gap-3">
             <span className="w-28 text-muted">Output folder</span>
