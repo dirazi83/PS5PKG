@@ -140,7 +140,7 @@ impl Engine {
     /// 3.3.0 source and seen in a real build).
     pub fn leaves_out(&self, path: &str) -> bool {
         self.kind == EngineKind::FpkgCli
-            && ["fakelib/libSceAmpr.sprx", "fakelib/libScePlayGo.sprx"].iter().any(|p| path.eq_ignore_ascii_case(p))
+            && ["fakelib/libSceAmpr.sprx", "fakelib/libScePlayGo.sprx", "ampr_emu.index"].iter().any(|p| path.eq_ignore_ascii_case(p))
     }
 
     /// True when the engine rewrites the older SELF header to the current one.

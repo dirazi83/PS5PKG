@@ -126,6 +126,8 @@ fn excluded(rel: &str) -> bool {
         || name == "Thumbs.db"
         || name.starts_with("._")
         || name.ends_with(".bak")
+        // Backups of original modules left by backport tools; the engine treats them as junk too.
+        || name.ends_with(".esbak")
 }
 
 /// `01.002.000` to the `NN.NN` form the engine uses.
@@ -716,6 +718,13 @@ mod tests {
         assert_eq!(fs::read_to_string(&to).unwrap(), "old");
         publish(&from, &to, true).unwrap();
         assert_eq!(fs::read_to_string(&to).unwrap(), "new");
+    }
+
+    #[test]
+    fn module_backups_stay_out_of_the_package() {
+        assert!(excluded("sce_module/libc.prx.esbak"));
+        assert!(excluded("eboot.bin.bak"));
+        assert!(!excluded("sce_module/libc.prx"));
     }
 
     #[test]
