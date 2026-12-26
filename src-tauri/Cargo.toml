@@ -9,13 +9,18 @@ name = "ps5pkg_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
+anyhow = "1.0.105"
 base64 = "0.23.1"
 ps5pkg-core = { path = "../crates/core" }
+ps5pkg-ps4-remote-install = { path = "../crates/ps4-remote-install" }
+ps5pkg-selfhost-dns = { path = "../crates/selfhost-dns" }
+ps5pkg-selfhost-hub = { path = "../crates/selfhost-hub" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tauri = { version = "~2.12", features = [] }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-opener = "2.7.3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
