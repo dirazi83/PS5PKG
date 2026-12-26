@@ -12,7 +12,7 @@ preserved for reference until every piece is ported and shipped.
 | `host_hub.py` (self-host registry + bundle updater) | `crates/selfhost-hub` | **Ported (core)** — `SelfHostEntry`, `discover_hosts`, `check_bundle_update`, `download_and_extract`, `download_autoloader`. AppleScript/psexec elevation dropped (not needed once DNS + HTTP server run in-process). |
 | `remote_install.py` (PS4 remote install HTTP) | `crates/ps4-remote-install` | **Ported** — axum folder server with Range + `/p/<hex>.pkg` alias + per-file byte progress, and clients for PS4 RPI, DPI v2, DPI v1. |
 | `autoloader/` (PS5 WebKit Autoloader script + launcher) | `crates/selfhost-hub` | **Downloader ported** — `download_autoloader` fetches itsPLK v0.9.0; launcher/sidecar runtime still to be wired into Tauri. |
-| `exploit_dns_tab.py` (PySide6 UI) | TBD (Tauri frontend in `src/`) | Not started. React UI will replace the Qt tab. |
+| `exploit_dns_tab.py` (PySide6 UI) | `src/pages/ExploitHost.tsx` | **Ported** — DNS spoofer and Exploit Host merged into one React page: live host registry, PC-IP-defaulted record editor, bundle update check, one-click start/stop, in-flight download progress. |
 | `pkg_parser.py`, `pkg_renamer_tab.py` | Already in `crates/core` (`package.rs`) | **Superseded** by the existing Rust FPKG tooling. |
 
 ## Latest upstream state worth knowing (Dec 2026)
