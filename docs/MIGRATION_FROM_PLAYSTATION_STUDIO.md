@@ -9,9 +9,9 @@ preserved for reference until every piece is ported and shipped.
 | Python module | Rust home | State |
 |---|---|---|
 | `dns_tools/local_dns_server.py` | `crates/selfhost-dns` | **Ported** — library + `local-dns-server` binary, drop-in CLI replacement. Same banner strings + record JSON schema. |
-| `host_hub.py` (self-host crawler, bundle builder, elevated launcher) | TBD (`crates/selfhost-hub`) | Not started. |
-| `remote_install.py` (PS4 remote install HTTP) | TBD (`crates/ps4-remote-install`) | Not started. |
-| `autoloader/` (PS5 WebKit Autoloader script + launcher) | TBD (`crates/selfhost-autoloader`) | Launcher not started; the Python script itself is upstream from itsPLK and will stay bundled. |
+| `host_hub.py` (self-host registry + bundle updater) | `crates/selfhost-hub` | **Ported (core)** — `SelfHostEntry`, `discover_hosts`, `check_bundle_update`, `download_and_extract`, `download_autoloader`. AppleScript/psexec elevation dropped (not needed once DNS + HTTP server run in-process). |
+| `remote_install.py` (PS4 remote install HTTP) | `crates/ps4-remote-install` | **Ported** — axum folder server with Range + `/p/<hex>.pkg` alias + per-file byte progress, and clients for PS4 RPI, DPI v2, DPI v1. |
+| `autoloader/` (PS5 WebKit Autoloader script + launcher) | `crates/selfhost-hub` | **Downloader ported** — `download_autoloader` fetches itsPLK v0.9.0; launcher/sidecar runtime still to be wired into Tauri. |
 | `exploit_dns_tab.py` (PySide6 UI) | TBD (Tauri frontend in `src/`) | Not started. React UI will replace the Qt tab. |
 | `pkg_parser.py`, `pkg_renamer_tab.py` | Already in `crates/core` (`package.rs`) | **Superseded** by the existing Rust FPKG tooling. |
 
