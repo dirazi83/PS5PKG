@@ -6,6 +6,7 @@ import Backport from './pages/Backport'
 import Backups from './pages/Backups'
 import Builder from './pages/Builder'
 import Dashboard from './pages/Dashboard'
+import ExploitHost from './pages/ExploitHost'
 import GameDetails from './pages/GameDetails'
 import Library from './pages/Library'
 import Logs from './pages/Logs'
@@ -26,6 +27,7 @@ const NAV: [Page, string][] = [
   ['builder', 'FPKG Builder'],
   ['queue', 'Build Queue'],
   ['packages', 'Package Manager'],
+  ['exploit-host', 'Exploit Host'],
   ['logs', 'Logs'],
   ['settings', 'Settings'],
   ['about', 'About'],
@@ -33,7 +35,8 @@ const NAV: [Page, string][] = [
 
 const PAGES: Record<Page, () => React.ReactNode> = {
   dashboard: Dashboard, library: Library, game: GameDetails, backport: Backport, modifications: Modifications,
-  backups: Backups, restore: Restore, builder: Builder, queue: Queue, packages: Packages, logs: Logs,
+  backups: Backups, restore: Restore, builder: Builder, queue: Queue, packages: Packages,
+  'exploit-host': ExploitHost, logs: Logs,
   settings: Settings, about: About,
 }
 

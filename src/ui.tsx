@@ -5,7 +5,7 @@ import { api, type Game, type Spec } from './api'
 
 export type Page =
   | 'dashboard' | 'library' | 'game' | 'backport' | 'modifications' | 'backups' | 'restore'
-  | 'builder' | 'queue' | 'packages' | 'logs' | 'settings' | 'about'
+  | 'builder' | 'queue' | 'packages' | 'exploit-host' | 'logs' | 'settings' | 'about'
 
 export interface Shell {
   /** Increments whenever the queue changes, so views reload. */
